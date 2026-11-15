@@ -116,7 +116,7 @@ The canonical repository directory layout and architectural component map is mai
 8. **Maintain Clean, Human-Friendly UI:** Never introduce internal debug text or verification claims into `route-builder/`. All UI updates must adhere to Human-Centered UI/UX Principles in [`route-builder/AGENTS.md`](route-builder/AGENTS.md) Section 2C.
 9. **Maintain Directory Layout:** Whenever adding, removing, or relocating core classes, services, or architecture files, update the Directory Layout in [`docs/reference/directory-layout.md`](docs/reference/directory-layout.md) so that developers and agents can quickly navigate the codebase without scanning the entire tree.
 10. **Preserve Route Scout Prompt Purity:** Keep `buildScoutDomainPrompt` strictly domain-focused. Never leak harness-specific tool bans, terminal commands, or background task mechanics into the domain prompt. Implement all harness capabilities, tool allowlists, and response cleaning via the `AiHarnessAdapter` seam (`decorateScoutPrompt` and `sanitizeResponse`).
-11. **Adhere to the Project & Task Working Models (Section 6):** Frontier models act as orchestrators (authoring plans, conducting research, verifying code) and delegate implementation to cheaper worker subagents per the active harness adapter to optimize developer quota. For major initiatives in `docs/projects/`, never modify code without an active Work Package, record tactical discoveries in the active Work Package, and reserve ADRs (`decisions/`) strictly for lasting architectural pivots.
+11. **Adhere to the Project & Task Working Models (Section 6):** Work directly with the developer by default using thin vertical slices and author checkpoints; use native or harness-specific orchestration only when explicitly chosen. For major initiatives in `docs/projects/`, never modify code without an active Work Package, record tactical discoveries in the active Work Package, and reserve ADRs (`decisions/`) strictly for lasting architectural pivots.
 12. **No Silent Fallbacks or Mock Degradation:** Silent fallbacks (such as catching a failure in an external service or cloud API like Amazon Bedrock, OSRM, or Google OIDC and silently falling back to mock templates, client-side mocks, or local CLI tools) are strictly forbidden. Silent fallbacks mask critical operational failures, break in cloud environments, and circumvent proper error handling. Any failure in external APIs or internal dependencies must fail loudly, transparently, and deterministically with accurate HTTP status codes and clear error messages surfaced to the caller and UI. **Silent fallbacks are almost always wrong. Always check with the user and obtain explicit approval before designing or implementing any fallback mechanism.**
 13. **Strict ADR Discipline, In-Place Updates & Timeless Documentation:**
     * **No Unnecessary ADRs:** Reserve ADRs (`decisions/`) strictly for high-level, lasting system-architecture decisions. Module-level algorithms, API payload quirks, and step-level implementation details belong in the active Work Package (`WP-XX`) and code comments—never in a new ADR unless system architecture changes (and only with user alignment).
@@ -132,48 +132,31 @@ For full architectural details and mechanics, see [`docs/README.md`](docs/README
 1. Tier 1 Architectural North Star: the complete system specification in the project directory.
 2. Tier 2 Phase Roadmap (`plan/ROADMAP.md`): milestones and strict Definition of Done.
    Never break milestone N+1 into micro-tasks before N is merged and verified.
-3. Tier 3 Active Work Package (`plan/active/WP-XX-*.md`): exactly ONE at a time, 1-2 session scope.
-   New or materially revised WPs pass adversarial plan review (Gate 1B, `WORKING_MODEL.md`)
-   before any implementation dispatch.
+3. Tier 3 Active Work Package (`plan/active/WP-XX-*.md`): exactly ONE at a time, 1–2 session scope, organized as thin, end-to-end vertical slices aligned with the developer upfront.
 4. ADRs (`DECISIONS.md` + `decisions/`): scan the index first; reserve new ADRs strictly for lasting architectural pivots (log tactical discoveries in the active WP, per Rule 13).
 
 ### B. Smaller Tactical Tasks & Spikes (`docs/tasks/`) — Single-File Plan
 Self-contained experiments or 1-2 session features. One markdown file holds spec, steps,
 verification matrix, and findings. Retire to `docs/archive/` when done.
 
-### C. Orchestrator-Worker Delegation Model
-The role split is fixed and harness-independent:
+### C. Execution Mode, Author Control & Optional Delegation
+Direct single-agent collaboration is the **default** across the repository; multi-agent orchestration is strictly **opt-in**:
 
-* **Orchestrator** (the primary agent) authors plans, researches external API contracts, defines
-  interfaces and boundaries, formulates task prompts, reviews every diff, and runs the
-  verification suites.
-* **Workers** (delegated subagents) implement bounded, explicitly specified units of work and
-  author their tests. Workers never decide architecture.
-
-Non-negotiable properties:
-
-1. **Fresh context & Contract-First prompts.** Every worker starts with no memory. The orchestrator must pass all required context — exact file paths, literal TypeScript/Kotlin interfaces, HTTP status codes, concurrency/cleanup invariants (`AbortController`, revision refs, `clearInterval`), negative constraints (no hardcoded `'us-east-1'` region fallbacks, no `any`, no unmocked browser `/api/*` calls, **no silent fallbacks to mock templates or local CLIs**), and relevant ADR excerpts — in the task prompt.
-2. **Single level only.** Workers cannot spawn further workers in any harness. The orchestrator owns
-   all fan-out and parallelism.
-3. **Bounded tasks only.** Never dispatch open-ended or ambiguous requests to a worker.
+1. **Direct Collaboration & Author Checkpoints (Default):** The active agent aligns with the developer upfront on scope and failure behavior, breaks larger changes into small end-to-end vertical slices, presents a concise **Slice Brief** (target files, real entrypoint wiring, edge-case/cleanup invariants, tests, verification commands) for approval before editing multi-file slices, and executes unambiguous single-file fixes directly.
+2. **End-to-End Wiring & Pre-PR Audit (Mandatory):** Every slice must wire new props, env vars, routes, and services all the way through real composition roots (`infra/bin/infra.ts`, `server/app.ts`, `aiRegistry.ts`)—never leaving wiring deferred or masked by unit-test mocks. Before handing off any PR or completed slice, the agent personally audits the full `git diff` against the Pre-PR Quality Checklist in `WORKING_MODEL.md` (region/IAM/runtime accuracy, async race/abort safety, timer/stream leak cleanup, input allowlist validation, output/reasoning tag hygiene, zero silent fallbacks, real wiring + unhappy-path test coverage, and UI layout geometry) and runs `./scripts/ci_check.sh` and `cd route-builder && npm run test:browser`.
+3. **Opt-In Orchestration & Subagents:** Multi-agent orchestration (such as Antigravity's native Orchestrator mode / subagents or OpenCode's `.opencode/` pipeline) is used only when the developer selects that mode or explicitly requests delegation/parallelism. When delegated, workers receive disjoint file scopes, never decide architecture or invent silent fallbacks, and any worker self-report is never treated as proof—the primary session must still audit `git diff` and run verification commands directly.
 4. **Surprises escalate.** Log tactical/API quirks in the active WP's Discoveries log; if an unexpected constraint forces a genuine architectural change, stop and consult the user before recording an ADR or writing any workaround (Rule 13).
-5. **Adversarial verification & independent review governance (Gate 2A vs. Gate 2B).**
-   * **Gate 2A (Mandatory Orchestrator Audit):** Never delegated. The orchestrator personally audits the full `git diff` against the 8-point Adversarial Review Checklist in `WORKING_MODEL.md` (region/IAM accuracy, async race/abort safety, timer/stream leak cleanup, input allowlist validation, output/reasoning tag hygiene, zero silent fallbacks, unhappy-path test coverage, and UI layout geometry) and runs both `./scripts/ci_check.sh` and `cd route-builder && npm run test:browser`. A worker's own report of success is not evidence.
-   * **Gate 2B (Optional Independent Review):** Supplements, never replaces, Gate 2A. Unlike Contract-First implementation prompts (item 1), an independent reviewer must be invoked as a fresh-context, read-only agent with a short neutral prompt containing only: the diff/base to inspect, pointers to the objective/spec (`WP-XX`) and architectural rules (`AGENTS.md`, `DECISIONS.md`), a unique `tmp/` findings output path for incremental reporting, and standard read-only/no-nesting boundaries. Never prime an independent reviewer with a prior fix list, earlier findings, or a targeted checklist, and never claim review independence if the reviewer was primed.
-6. **Model selection is explicit and loud.** Subagent role→model defaults, `model=` / `fallback=` override tokens, and main-≠-worker independence checks live in the harness adapter's Subagent Model Registry (OpenCode: `.opencode/rules/harness.md`; Antigravity: the analogous `.agents/rules/` adapter). The invoking session's model is always the user's manual choice. Auto-substituting a subagent model without a user pre-authorization in the same invocation is a forbidden silent fallback (Rule 12).
 
-**Harness-specific mechanics are deliberately NOT defined here.** Which delegation tool to call,
-which worker types exist, and how models are bound belong to the harness in use. Consult your
-harness adapter before delegating:
+**Harness-specific mechanics are deliberately NOT defined here.** Consult your harness adapter for tool names, rules, and workflow skills:
 
-* **Antigravity:** `.agents/rules/antigravity-harness.md`
-* **OpenCode:** `.opencode/rules/harness.md`
+* **Antigravity:** `.agents/rules/antigravity-harness.md` and `.agents/skills/`
+* **OpenCode:** `.opencode/rules/harness.md` (OpenCode-specific opt-in workflow)
 
 ### D. Session Lifecycle
 1. **Kickoff:** read `DECISIONS.md` and the active Work Package. If `plan/active/` is empty, author
-   `ROADMAP.md` and the next WP (with Gate 1 Contract-First specifications) before touching code. Verify live cloud/SDK assumptions with read-only checks. State scope to the user, then begin.
-2. **In-flight:** delegate bounded implementation using Contract-First prompts; log tactical discoveries in the active WP (Rule 13).
-3. **Wrap-up:** perform the Gate 2 Adversarial Diff Audit, run `./scripts/ci_check.sh` and `npm run test:browser`, sync living docs, update the WP handoff log, archive the WP once its Definition of Done is verified.
+   `ROADMAP.md` and the next WP (organized into thin vertical slices aligned with the author) before touching code. Verify live cloud/SDK/runtime assumptions with read-only checks. Confirm scope with the user, then begin.
+2. **In-flight:** present a concise Slice Brief before multi-file edits, implement directly (or via opt-in orchestration), verify real wiring and unhappy-path tests, and log tactical discoveries in the active WP (Rule 13).
+3. **Wrap-up:** perform the Pre-PR Diff Audit, run `./scripts/ci_check.sh` and `npm run test:browser`, sync living docs, update the WP handoff log, and archive the WP once its Definition of Done is verified.
 
 ### E. Project Sequencing & Dependencies
 1. **Phase 1 [ACTIVE]:** `docs/projects/route-scout-cloud/`.

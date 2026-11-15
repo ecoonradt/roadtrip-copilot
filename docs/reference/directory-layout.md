@@ -4,9 +4,16 @@ This document maintains the complete directory structure and architectural compo
 
 ```
 roadtrip-copilot/
-├── .agents/                   # Antigravity harness adapter rules & customizations
-│   └── rules/
-│       └── antigravity-harness.md # Antigravity delegation mechanics (invoke_subagent)
+├── .agents/                   # Antigravity rules & workflow skills
+│   ├── rules/
+│   │   └── antigravity-harness.md # Antigravity direct-mode, Gemini 4 & opt-in orchestration rules
+│   └── skills/                # Progressive-disclosure workflow skills
+│       ├── slice-planning/
+│       │   └── SKILL.md       # Author-aligned vertical-slice planning workflow
+│       ├── slice-implement/
+│       │   └── SKILL.md       # Author-gated single-slice execution & wiring workflow
+│       └── pre-pr-audit/
+│           └── SKILL.md       # Pre-PR diff audit & full verification matrix runner
 ├── .github/                   # GitHub Actions CI/CD workflows
 │   └── workflows/
 │       ├── ci.yml             # Pull request and branch verification workflow
@@ -32,7 +39,7 @@ roadtrip-copilot/
 │   ├── projects/              # Major multi-session initiatives (with 3-tier planning & ADRs)
 │   │   ├── route-scout-cloud/ # [ACTIVE PROJECT] Production Cloud Architecture, Auth, Bedrock AI & AWS Deployment
 │   │   │   ├── route_scout_cloud_architecture.md # Tier 1 Architectural Blueprint
-│   │   │   ├── WORKING_MODEL.md   # Project planning model, orchestrator-worker protocol & ADR rules
+│   │   │   ├── WORKING_MODEL.md   # Project planning model, vertical-slice protocol & ADR rules
 │   │   │   ├── DECISIONS.md       # ADR Table of Contents & high-level decision index
 │   │   │   ├── decisions/         # Standalone ADRs; 0012 defines verified place-evidence provenance
 │   │   │   └── plan/              # Rolling-wave planning directory

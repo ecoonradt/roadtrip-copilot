@@ -64,18 +64,12 @@ The project has three foundational decisions pre-recorded:
 
 ---
 
-## 4. Quota-Optimized Orchestrator-Worker Model
+## 4. Author-Controlled Vertical-Slice Execution
 
-As with the cloud project, execution in Phase 2 adheres to the orchestrator-worker delegation hierarchy and the **Two-Gate Quality Protocol** defined in [`route-scout-cloud/WORKING_MODEL.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/WORKING_MODEL.md#two-gate-quality-protocol-preventing-review-churn):
-* **Frontier Orchestrator (Primary Agent):**
-  * Authors Tier 2 and Tier 3 plans with Gate 1 Contract-First specifications (exact Kotlin interfaces, coroutine dispatcher & cancellation invariants, and negative constraints).
-  * Formulates precise interface contracts and Kotlin math algorithms.
-  * Ensures Android Auto distraction compliance (Rule 6) and background service battery discipline.
-  * Performs Gate 2 Adversarial Diff Audits and executes Android unit & Robolectric tests (`./gradlew testDebugUnitTest`).
-* **Subagent Workers (Delegated per active harness adapter):**
-  * Porting mathematical engines (`cascade.ts` $\to$ `OfflineCascadeEngine.kt`, `googleMapsUrl.ts` $\to$ `GoogleMapsUrlGenerator.kt`) from explicit orchestrator specifications.
-  * Scaffolding XML layouts and ViewBindings (`item_waypoint_row.xml`, `bottom_sheet_scout.xml`).
-  * Writing unit and unhappy-path test fixtures and mock responses.
+As with the cloud project, execution in Phase 2 follows the **author-controlled vertical-slice model** and **Pre-PR Quality Checklist** defined in [`route-scout-cloud/WORKING_MODEL.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/WORKING_MODEL.md#4-author-controlled-vertical-slice-execution--pre-pr-quality-protocol):
+* **Upfront Design & Slice Briefs:** Align on Kotlin interfaces, coroutine dispatcher & cancellation invariants, XML/Compose UI bounds, and failure behavior before editing multi-file slices.
+* **Direct Execution (Opt-In Orchestration):** Implement vertical slices directly in the developer's chosen model by default (porting math engines like `OfflineCascadeEngine.kt` / `GoogleMapsUrlGenerator.kt`, ViewBindings, and Robolectric/JUnit unhappy-path tests end-to-end), using native or harness orchestration only when explicitly chosen.
+* **Verification:** Personally audit the full `git diff` against Android Auto distraction compliance (Rule 6), 100% offline drive-loop isolation (Rule 1), and run `./gradlew testDebugUnitTest` (plus `./scripts/ci_check.sh`) before handing off diffs.
 
 ---
 
