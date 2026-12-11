@@ -695,25 +695,32 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
       expect(groundingCache.proposedSuggestions).toHaveLength(1);
       expect(groundingCache.proposedSuggestions[0].address).toBe('I-90 Exit 28, Fultonville, NY 12072');
 
-      // Calling again with duplicate stop does not duplicate cards
-      await toolLib.executeTool(
+      // Calling again with refined fields updates the existing card in-place without duplicating
+      const updatedRes = (await toolLib.executeTool(
         'propose_waypoint_actions',
         {
           actions: [
             {
               action: 'add_waypoint',
-              name: 'Mohawk Valley Welcome Center',
+              place_name: 'Mohawk Valley Welcome Center',
               type: 'scenic_pull_off',
               lat: 42.9445,
               lng: -74.3652,
-              dwell_minutes: 15,
-              reason: 'Duplicate entry.',
+              dwell_minutes: 20,
+              reason: 'Updated dwell time for winter break.',
             },
           ],
         },
         context
-      );
+      )) as { status: string; message: string; accepted: Array<{ name: string }> };
+      expect(updatedRes.status).toBe('submitted');
+      expect(updatedRes.message).toContain('Do NOT call propose_waypoint_actions again');
+      // Omitting name falls back to place_name instead of "Suggested Stop"
+      expect(updatedRes.accepted[0].name).toBe('Mohawk Valley Welcome Center');
       expect(groundingCache.proposedSuggestions).toHaveLength(1);
+      expect(groundingCache.proposedSuggestions[0].dwell_minutes).toBe(20);
+      expect(groundingCache.proposedSuggestions[0].google_place_id).toBe('ChIJ2wW_a80KK4cR24D7xO_z5Y4');
+      expect(groundingCache.proposedSuggestions[0].notification?.title).toBe('Mohawk Valley Center');
 
       // Empty actions throws explicitly
       await expect(

@@ -718,9 +718,9 @@ describe('Bedrock generate and stream', () => {
         expect(capturedCommands[0].input.messages?.[1]?.role).toBe('assistant');
         expect(capturedCommands[0].input.messages?.[2]?.role).toBe('user');
 
-        // 3. Nova 2 Lite enables low reasoningConfig automatically
+        // 3. Nova 2 Lite enables medium reasoningConfig automatically for agentic multi-tool workflows
         expect(capturedCommands[0].input.additionalModelRequestFields).toEqual({
-          reasoningConfig: { type: 'enabled', maxReasoningEffort: 'low' },
+          reasoningConfig: { type: 'enabled', maxReasoningEffort: 'medium' },
         });
 
         // 4. Unsigned [REDACTED] reasoning block is NOT echoed back in multi-turn assistantContent
@@ -729,17 +729,119 @@ describe('Bedrock generate and stream', () => {
         );
         expect(secondCallAssistantMsg?.content?.some((b) => 'reasoningContent' in b)).toBe(false);
 
-        // 5. Streamed deltas separate turns with paragraph break instead of gluing sentences together
-        const streamedText = emittedEvents
-          .filter((e) => e.event === 'delta')
-          .map((e) => e.data.text)
-          .join('');
-        expect(streamedText).toBe(
-          'Let me check verified options along I-90.\n\nHere are two verified winter stops along I-90.'
-        );
+        // 5. Subsequent turn emits reset: true on its first delta so UI replaces draft prose instead of duplicating it
+        const deltaEvents = emittedEvents.filter((e) => e.event === 'delta');
+        expect(deltaEvents).toHaveLength(2);
+        expect(deltaEvents[0].data).toEqual({ text: 'Let me check verified options along I-90.' });
+        expect(deltaEvents[1].data).toEqual({
+          text: 'Here are two verified winter stops along I-90.',
+          reset: true,
+        });
 
         // 6. Final returned reply contains ONLY the end_turn answer, not the intermediate tool_use narration
         expect(result.text).toBe('Here are two verified winter stops along I-90.');
+      });
+
+      it('nudges once when a model grounds stops with tools and asks permission instead of calling propose_waypoint_actions', async () => {
+        let callIdx = 0;
+        const mockSend = vi.fn().mockImplementation(async () => {
+          callIdx += 1;
+          if (callIdx === 1) {
+            return {
+              stream: createAsyncStream([
+                {
+                  contentBlockStart: {
+                    contentBlockIndex: 0,
+                    start: { toolUse: { toolUseId: 'snap_1', name: 'snap_to_highway_corridor' } },
+                  },
+                },
+                {
+                  contentBlockDelta: {
+                    contentBlockIndex: 0,
+                    delta: { toolUse: { input: '{"lat":42.93,"lng":-76.02,"road_name":"US-20"}' } },
+                  },
+                },
+                { messageStop: { stopReason: 'tool_use' } },
+              ]),
+            };
+          }
+          if (callIdx === 2) {
+            return {
+              stream: createAsyncStream([
+                {
+                  contentBlockDelta: {
+                    contentBlockIndex: 0,
+                    delta: { text: 'I found a great overlook on US-20. Would you like me to add this scenic trigger to your route?' },
+                  },
+                },
+                { messageStop: { stopReason: 'end_turn' } },
+              ]),
+            };
+          }
+          if (callIdx === 3) {
+            return {
+              stream: createAsyncStream([
+                {
+                  contentBlockStart: {
+                    contentBlockIndex: 0,
+                    start: { toolUse: { toolUseId: 'propose_1', name: 'propose_waypoint_actions' } },
+                  },
+                },
+                {
+                  contentBlockDelta: {
+                    contentBlockIndex: 0,
+                    delta: { toolUse: { input: '{"actions":[{"action":"add_waypoint","name":"US-20 Vista","lat":42.93,"lng":-76.02,"reason":"Scenic"}]}' } },
+                  },
+                },
+                { messageStop: { stopReason: 'tool_use' } },
+              ]),
+            };
+          }
+          return {
+            stream: createAsyncStream([
+              {
+                contentBlockDelta: {
+                  contentBlockIndex: 0,
+                  delta: { text: 'Here is a verified winter overlook along US-20 ready to preview or add.' },
+                },
+              },
+              { messageStop: { stopReason: 'end_turn' } },
+            ]),
+          };
+        });
+
+        const mockDispatcher = vi.fn().mockResolvedValue({ status: 'submitted' });
+        const adapter = new AwsBedrockHarnessAdapter({
+          client: { send: mockSend } as unknown as BedrockRuntimeClient,
+          availableModels: TEST_MOCK_MODELS,
+        });
+
+        const result = await adapter.generateStreamWithTools(
+          'Suggest winter views',
+          [
+            ...sampleTools,
+            {
+              name: 'snap_to_highway_corridor',
+              description: 'Snap',
+              inputSchema: { type: 'object', properties: { lat: { type: 'number' }, lng: { type: 'number' } } },
+            },
+            {
+              name: 'propose_waypoint_actions',
+              description: 'Propose',
+              inputSchema: { type: 'object', properties: { actions: { type: 'array' } } },
+            },
+          ],
+          mockDispatcher,
+          () => {},
+          { modelId: 'us.amazon.nova-2-lite-v1:0' }
+        );
+
+        expect(mockSend).toHaveBeenCalledTimes(4);
+        expect(mockDispatcher).toHaveBeenCalledWith(
+          'propose_waypoint_actions',
+          expect.objectContaining({ actions: expect.any(Array) })
+        );
+        expect(result.text).toBe('Here is a verified winter overlook along US-20 ready to preview or add.');
       });
 
       it('does not send Nova reasoningConfig for non-Nova models like Kimi K3', async () => {

@@ -31,12 +31,23 @@ function normalizeSortName(name: string, provider: string): string {
 }
 
 /**
- * Groups AI models by provider (alphabetical) and sorts each provider's models
- * cleanly by base model name, with US profiles ordered before Global profiles.
+ * Groups AI models with an optional curated "Recommended" section first (ordered by
+ * `recommendedRank`), followed by remaining models grouped alphabetically by provider
+ * and sorted cleanly by base model name (US profiles before Global profiles).
  */
 export function groupModelsByProvider(models: readonly AiModelOption[]): ProviderModelGroup[] {
+  const recommendedModels = models
+    .filter((m) => m.recommended)
+    .sort((a, b) => {
+      const rankDiff = (a.recommendedRank ?? Number.MAX_SAFE_INTEGER) - (b.recommendedRank ?? Number.MAX_SAFE_INTEGER);
+      if (rankDiff !== 0) return rankDiff;
+      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+    });
+
+  const recommendedIds = new Set(recommendedModels.map((m) => m.id));
   const byProvider = new Map<string, AiModelOption[]>();
   for (const model of models) {
+    if (recommendedIds.has(model.id)) continue;
     const provider = model.provider?.trim() || 'Other';
     let list = byProvider.get(provider);
     if (!list) {
@@ -46,7 +57,7 @@ export function groupModelsByProvider(models: readonly AiModelOption[]): Provide
     list.push(model);
   }
 
-  return Array.from(byProvider.entries())
+  const providerGroups: ProviderModelGroup[] = Array.from(byProvider.entries())
     .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }))
     .map(([provider, groupModels]) => ({
       provider,
@@ -64,4 +75,9 @@ export function groupModelsByProvider(models: readonly AiModelOption[]): Provide
         return a.id.localeCompare(b.id, undefined, { sensitivity: 'base', numeric: true });
       }),
     }));
+
+  if (recommendedModels.length > 0) {
+    return [{ provider: 'Recommended', models: recommendedModels }, ...providerGroups];
+  }
+  return providerGroups;
 }

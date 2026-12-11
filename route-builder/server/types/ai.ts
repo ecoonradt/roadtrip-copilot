@@ -29,6 +29,9 @@ export interface AiModelOption {
   provider: string;
   description: string;
   role: 'scout' | 'copywriter' | 'both';
+  recommended?: boolean;
+  recommendedRank?: number;
+  recommendedBadge?: string;
 }
 
 export interface ToolDeclaration {

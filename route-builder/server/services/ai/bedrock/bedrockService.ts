@@ -56,6 +56,102 @@ const TOOL_BUDGET_REACHED_NUDGE =
   'Write your concise final response for the driver now using ONLY the verified tool results gathered above, ' +
   'and include the ```json:suggestions``` block if you have not already submitted all recommended actions via propose_waypoint_actions.';
 
+const MISSING_CARDS_RECOMMENDATION_RE =
+  /\b(?:would you like me to (?:add|create|prepare|update|include)|say the go-ahead|let me know if you(?:'d| would) like me to (?:add|update)|recommended addition)\b/i;
+
+const MISSING_CARDS_NUDGE =
+  'Please call propose_waypoint_actions now with the verified stop(s) you just recommended (including exact coordinates, dwell_minutes, reason, and anticipatory future-tense notification copy) so the driver gets 1-click preview/apply cards, then provide a concise final summary without asking permission to add them.';
+
+export interface RecommendedBedrockTier {
+  rank: number;
+  badge: string;
+  foundationIds: readonly string[];
+}
+
+/**
+ * Curated Route Scout model tiers ranked by tool-use reliability, deep trip-planning quality,
+ * and cost-efficiency. Only account-available, priced models discovered from Bedrock are tagged,
+ * selecting at most one profile (preferring `us.` over `global.`) per tier.
+ */
+export const RECOMMENDED_BEDROCK_SCOUT_TIERS: readonly RecommendedBedrockTier[] = [
+  {
+    rank: 1,
+    badge: 'Best Overall',
+    foundationIds: ['anthropic.claude-sonnet-5-5', 'anthropic.claude-sonnet-5', 'anthropic.claude-sonnet-4-6'],
+  },
+  {
+    rank: 2,
+    badge: 'Deep Planning',
+    foundationIds: [
+      'anthropic.claude-opus-5-5',
+      'anthropic.claude-opus-5',
+      'anthropic.claude-opus-4-8',
+      'anthropic.claude-opus-4-7',
+    ],
+  },
+  {
+    rank: 3,
+    badge: 'Thorough Research',
+    foundationIds: ['moonshotai.kimi-k3'],
+  },
+  {
+    rank: 4,
+    badge: 'Balanced Frontier',
+    foundationIds: ['openai.gpt-6.2-sol', 'openai.gpt-6-sol', 'openai.gpt-6.1-terra'],
+  },
+  {
+    rank: 5,
+    badge: 'Fast & Budget',
+    foundationIds: ['anthropic.claude-haiku-5-5', 'anthropic.claude-haiku-4-5-20251001-v1:0'],
+  },
+  {
+    rank: 6,
+    badge: 'Budget',
+    foundationIds: ['amazon.nova-2-lite-v1:0'],
+  },
+];
+
+/**
+ * Annotates discovered Bedrock models with curated recommendation metadata (`recommended`,
+ * `recommendedRank`, `recommendedBadge`). Expects models already sorted by `sortBedrockModels`
+ * so `us.` profiles win ahead of `global.` profiles for each tier.
+ */
+export function annotateRecommendedBedrockModels(
+  models: readonly AiModelOption[]
+): AiModelOption[] {
+  const winners = new Map<string, { rank: number; badge: string }>();
+
+  for (const tier of RECOMMENDED_BEDROCK_SCOUT_TIERS) {
+    let matchedId: string | undefined;
+    for (const foundationId of tier.foundationIds) {
+      const candidate = models.find(
+        (m) =>
+          (m.role === 'scout' || m.role === 'both') &&
+          toFoundationModelId(m.id) === foundationId &&
+          !winners.has(m.id)
+      );
+      if (candidate) {
+        matchedId = candidate.id;
+        break;
+      }
+    }
+    if (matchedId) {
+      winners.set(matchedId, { rank: tier.rank, badge: tier.badge });
+    }
+  }
+
+  return models.map((m) => {
+    const rec = winners.get(m.id);
+    if (!rec) return m;
+    return {
+      ...m,
+      recommended: true,
+      recommendedRank: rec.rank,
+      recommendedBadge: rec.badge,
+    };
+  });
+}
+
 function buildBedrockToolProtocol(tools: ToolDeclaration[]): string {
   if (tools.length === 0) return '';
   const names = new Set(tools.map((t) => t.name));
@@ -76,7 +172,7 @@ function buildBedrockToolProtocol(tools: ToolDeclaration[]): string {
   }
   if (names.has('propose_waypoint_actions')) {
     lines.push(
-      '- Whenever you recommend adding, updating, or deleting waypoints, call propose_waypoint_actions to create 1-click preview/apply cards for the driver (calling it never modifies the route automatically). After submitting cards via propose_waypoint_actions, write a concise conversational summary without duplicating the JSON block in prose, and never ask permission to prepare coordinates or details.'
+      '- CRITICAL: Whenever you recommend adding, updating, or deleting ANY waypoint or scenic drive-by, you MUST call propose_waypoint_actions BEFORE writing your final reply (calling it never modifies the route automatically; it only creates 1-click preview/apply cards for the driver). Always include a descriptive "name" for every add_waypoint/update_waypoint card. NEVER end a recommendation by asking "Would you like me to add this?" without calling propose_waypoint_actions first. Once propose_waypoint_actions returns status "submitted", do NOT call it again and do NOT duplicate a ```json:suggestions``` block in prose—just write your concise final summary.'
     );
   }
   return lines.join('\n');
@@ -88,7 +184,7 @@ function buildBedrockReasoningFields(modelId: string): DocumentType | undefined 
     return {
       reasoningConfig: {
         type: 'enabled',
-        maxReasoningEffort: 'low',
+        maxReasoningEffort: 'medium',
       },
     } as unknown as DocumentType;
   }
@@ -721,7 +817,7 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
         const filtered = pricingResult
           ? this.applyPricingFilter(verified, pricingResult.catalog)
           : verified;
-        this.availableModels = sortBedrockModels(filtered);
+        this.availableModels = annotateRecommendedBedrockModels(sortBedrockModels(filtered));
         this.availabilityCheckedAt = Date.now();
         return this.availableModels;
       } finally {
@@ -1132,11 +1228,15 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
       systemParts.length > 0 ? [{ text: systemParts.join('\n\n') }] : undefined;
 
     const additionalModelRequestFields = buildBedrockReasoningFields(activeModelId);
+    const hasProposeTool = tools.some((t) => t.name === 'propose_waypoint_actions');
 
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
     let fallbackIntermediateText = '';
-    let streamedAnyDelta = false;
+    let resetNextDelta = false;
+    let usedGroundingTool = false;
+    let usedProposeTool = false;
+    let nudgedForMissingCards = false;
 
     for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
       if (options?.abortSignal?.aborted) {
@@ -1220,10 +1320,15 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
               .replace(/<\/?(?:t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?)?$/i, '');
             if (visibleSoFar.length > emittedVisibleLen) {
               const newDelta = visibleSoFar.slice(emittedVisibleLen);
-              const prefix = emittedVisibleLen === 0 && streamedAnyDelta ? '\n\n' : '';
+              const shouldReset = emittedVisibleLen === 0 && resetNextDelta;
               emittedVisibleLen = visibleSoFar.length;
-              streamedAnyDelta = true;
-              onChunk({ event: 'delta', data: { text: prefix + newDelta } });
+              if (shouldReset) {
+                resetNextDelta = false;
+              }
+              onChunk({
+                event: 'delta',
+                data: shouldReset ? { text: newDelta, reset: true } : { text: newDelta },
+              });
             }
           }
 
@@ -1336,10 +1441,15 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
         .replace(/<(?:thinking|think)>[\s\S]*$/i, '');
       if (fullVisibleTurnText.length > emittedVisibleLen) {
         const trailingDelta = fullVisibleTurnText.slice(emittedVisibleLen);
-        const prefix = emittedVisibleLen === 0 && streamedAnyDelta ? '\n\n' : '';
+        const shouldReset = emittedVisibleLen === 0 && resetNextDelta;
         emittedVisibleLen = fullVisibleTurnText.length;
-        streamedAnyDelta = true;
-        onChunk({ event: 'delta', data: { text: prefix + trailingDelta } });
+        if (shouldReset) {
+          resetNextDelta = false;
+        }
+        onChunk({
+          event: 'delta',
+          data: shouldReset ? { text: trailingDelta, reset: true } : { text: trailingDelta },
+        });
       }
 
       const cleanedTurnText = sanitizeBedrockResponse(turnRawText);
@@ -1385,6 +1495,9 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
         if (cleanedTurnText) {
           assistantContent.push({ text: cleanedTurnText });
           fallbackIntermediateText += (fallbackIntermediateText ? '\n\n' : '') + cleanedTurnText;
+        }
+        if (emittedVisibleLen > 0) {
+          resetNextDelta = true;
         }
 
         const preparedTools = pendingTools.map((t) => {
@@ -1455,6 +1568,16 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
               }
             }
             const durationSeconds = Number(((Date.now() - t0) / 1000).toFixed(1));
+            if (!isErr) {
+              if (
+                t.name === 'resolve_and_standardize_place' ||
+                t.name === 'snap_to_highway_corridor'
+              ) {
+                usedGroundingTool = true;
+              } else if (t.name === 'propose_waypoint_actions') {
+                usedProposeTool = true;
+              }
+            }
             onChunk({
               event: 'activity',
               data: {
@@ -1489,6 +1612,24 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
         messages.push({ role: 'user', content: userTurnContent });
         // Continue next iteration of tool loop
       } else if (stopReason === 'end_turn' || stopReason === 'stop_sequence') {
+        if (
+          hasProposeTool &&
+          !usedProposeTool &&
+          !nudgedForMissingCards &&
+          usedGroundingTool &&
+          iteration < MAX_TOOL_ITERATIONS - 1 &&
+          cleanedTurnText &&
+          !/```(?:json:suggestions|json)\b/i.test(cleanedTurnText) &&
+          MISSING_CARDS_RECOMMENDATION_RE.test(cleanedTurnText)
+        ) {
+          nudgedForMissingCards = true;
+          resetNextDelta = true;
+          fallbackIntermediateText = cleanedTurnText;
+          onChunk({ event: 'thought', data: { text: 'Preparing waypoint suggestion cards...' } });
+          messages.push({ role: 'assistant', content: [{ text: cleanedTurnText }] });
+          messages.push({ role: 'user', content: [{ text: MISSING_CARDS_NUDGE }] });
+          continue;
+        }
         const finalText = sanitizeBedrockResponse(cleanedTurnText || fallbackIntermediateText);
         if (!finalText) {
           throw new MalformedAiResponseError('AI provider returned an empty response');

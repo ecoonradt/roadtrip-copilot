@@ -819,7 +819,9 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
             };
           });
         } else if (event.event === 'delta') {
-          accumulatedRaw += event.data.text;
+          accumulatedRaw = event.data.reset
+            ? event.data.text
+            : accumulatedRaw + event.data.text;
           const { content: cleanedContent, thought: detectedThought } =
             cleanStreamingText(accumulatedRaw);
           const effectiveThought = detectedThought || currentThought;
@@ -1175,7 +1177,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
                 <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
                   {group.models.map((m) => (
                     <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
-                      {m.name}
+                      {m.recommendedBadge ? `${m.name} — ${m.recommendedBadge}` : m.name}
                     </option>
                   ))}
                 </optgroup>

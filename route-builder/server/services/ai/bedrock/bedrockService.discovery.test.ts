@@ -10,6 +10,7 @@ import {
   formatBedrockToolLabel,
   toFoundationModelId,
   sortBedrockModels,
+  annotateRecommendedBedrockModels,
 } from './bedrockService.js';
 import type { BedrockClient } from '@aws-sdk/client-bedrock';
 import {
@@ -62,6 +63,37 @@ describe('Bedrock model discovery and availability', () => {
         'global.moonshotai.kimi-k3',
         'us.xai.grok-4.7',
       ]);
+    });
+
+    it('annotateRecommendedBedrockModels tags at most one profile per curated tier (preferring US over Global)', () => {
+      const sorted = sortBedrockModels([
+        { id: 'global.anthropic.claude-sonnet-5-5', name: 'Global Claude Sonnet 5.5', provider: 'Anthropic', description: '', role: 'both' },
+        { id: 'us.anthropic.claude-sonnet-5-5', name: 'US Claude Sonnet 5.5', provider: 'Anthropic', description: '', role: 'both' },
+        { id: 'us.anthropic.claude-opus-5-5', name: 'US Claude Opus 5.5', provider: 'Anthropic', description: '', role: 'both' },
+        { id: 'us.anthropic.claude-haiku-5-5', name: 'US Claude Haiku 5.5', provider: 'Anthropic', description: '', role: 'both' },
+        { id: 'us.moonshotai.kimi-k3', name: 'US Moonshot AI Kimi K3', provider: 'Moonshot AI', description: '', role: 'both' },
+        { id: 'global.moonshotai.kimi-k3', name: 'Global Moonshot AI Kimi K3', provider: 'Moonshot AI', description: '', role: 'both' },
+        { id: 'us.amazon.nova-2-lite-v1:0', name: 'US Amazon Nova 2 Lite', provider: 'Amazon', description: '', role: 'both' },
+        { id: 'us.xai.grok-4.7', name: 'US xAI Grok 4.7', provider: 'xAI', description: '', role: 'both' },
+      ]);
+
+      const annotated = annotateRecommendedBedrockModels(sorted);
+      const recommended = annotated
+        .filter((m) => m.recommended)
+        .sort((a, b) => (a.recommendedRank ?? 99) - (b.recommendedRank ?? 99));
+
+      expect(recommended.map((m) => ({ id: m.id, rank: m.recommendedRank, badge: m.recommendedBadge }))).toEqual([
+        { id: 'us.anthropic.claude-sonnet-5-5', rank: 1, badge: 'Best Overall' },
+        { id: 'us.anthropic.claude-opus-5-5', rank: 2, badge: 'Deep Planning' },
+        { id: 'us.moonshotai.kimi-k3', rank: 3, badge: 'Thorough Research' },
+        { id: 'us.anthropic.claude-haiku-5-5', rank: 5, badge: 'Fast & Budget' },
+        { id: 'us.amazon.nova-2-lite-v1:0', rank: 6, badge: 'Budget' },
+      ]);
+
+      // Global duplicates and non-tier models stay unrecommended
+      expect(annotated.find((m) => m.id === 'global.anthropic.claude-sonnet-5-5')?.recommended).toBeUndefined();
+      expect(annotated.find((m) => m.id === 'global.moonshotai.kimi-k3')?.recommended).toBeUndefined();
+      expect(annotated.find((m) => m.id === 'us.xai.grok-4.7')?.recommended).toBeUndefined();
     });
 
     it('filters the catalog using active inference profiles and foundation model availability', async () => {

@@ -122,7 +122,7 @@ export interface ScoutChatResponse {
 export type ScoutStreamEvent =
   | { event: 'thought'; data: { text: string } }
   | { event: 'activity'; data: ScoutActivity }
-  | { event: 'delta'; data: { text: string } }
+  | { event: 'delta'; data: { text: string; reset?: boolean } }
   | { event: 'suggestions'; data: { suggestions: ScoutSuggestion[] } }
   | { event: 'done'; data: ScoutChatResponse }
   | { event: 'error'; data: { error: string } };

@@ -26,6 +26,8 @@ export interface NormalizeSuggestionsResult {
 }
 
 export interface ProposeWaypointActionsResult {
+  status: 'submitted' | 'partial' | 'rejected';
+  message: string;
   accepted_count: number;
   total_proposed: number;
   accepted: Array<{
@@ -270,13 +272,17 @@ export function normalizeAndHydrateSuggestions(
           ? item.insert_after_waypoint_id.trim()
           : undefined;
 
+      const resolvedName =
+        typeof item.name === 'string' && item.name.trim().length > 0
+          ? item.name.trim()
+          : typeof item.title === 'string' && item.title.trim().length > 0
+          ? item.title.trim()
+          : place_name || matchedWp?.name || 'Suggested Stop';
+
       const baseSug: ScoutSuggestion = {
         id: `scout_sug_${Date.now()}_${idOffset + index}`,
         action,
-        name:
-          typeof item.name === 'string' && item.name.trim().length > 0
-            ? item.name
-            : matchedWp?.name || 'Suggested Stop',
+        name: resolvedName,
         place_name,
         type: resolvedType,
         lat: Number(resolvedLat.toFixed(6)),
@@ -425,19 +431,56 @@ function isDuplicateSuggestion(existing: ScoutSuggestion, candidate: ScoutSugges
   return distMiles < 0.05 && existing.type === candidate.type;
 }
 
+function mergeMatchingSuggestion(existing: ScoutSuggestion, incoming: ScoutSuggestion): ScoutSuggestion {
+  const incomingName =
+    incoming.name && incoming.name !== 'Suggested Stop'
+      ? incoming.name
+      : existing.name;
+  return {
+    ...existing,
+    ...incoming,
+    id: existing.id,
+    name: incomingName,
+    place_name: incoming.place_name || existing.place_name,
+    address: incoming.address || existing.address,
+    google_place_id: incoming.google_place_id || existing.google_place_id,
+    notification:
+      incoming.notification &&
+      (incoming.notification.title || incoming.notification.message || incoming.notification.speech)
+        ? incoming.notification
+        : existing.notification,
+  };
+}
+
 /**
  * Merges suggestions from `propose_waypoint_actions` tool calls with any suggestions parsed
  * from a text `json:suggestions` block, deduplicating overlapping entries while preserving order.
+ * When `preferIncoming` is true (e.g., a later `propose_waypoint_actions` refinement call),
+ * incoming entries update matching existing entries in-place while retaining verified metadata.
  */
 export function mergeScoutSuggestions(
   primary: ScoutSuggestion[],
-  secondary: ScoutSuggestion[]
+  secondary: ScoutSuggestion[],
+  options?: { preferIncoming?: boolean }
 ): ScoutSuggestion[] {
   const merged: ScoutSuggestion[] = [];
-  for (const item of [...primary, ...secondary]) {
+  for (const item of primary) {
     const existingIdx = merged.findIndex((m) => isDuplicateSuggestion(m, item));
     if (existingIdx === -1) {
       merged.push(item);
+    } else if (options?.preferIncoming) {
+      merged[existingIdx] = mergeMatchingSuggestion(merged[existingIdx], item);
+    }
+  }
+  for (const item of secondary) {
+    const existingIdx = merged.findIndex((m) => isDuplicateSuggestion(m, item));
+    if (existingIdx === -1) {
+      merged.push(item);
+    } else if (options?.preferIncoming) {
+      merged[existingIdx] = mergeMatchingSuggestion(merged[existingIdx], item);
+    } else {
+      // Preserve primary (tool-grounded) card, but backfill missing name or notification if secondary has it
+      merged[existingIdx] = mergeMatchingSuggestion(item, merged[existingIdx]);
     }
   }
   return merged;
@@ -467,11 +510,23 @@ export function proposeWaypointActionsTool(
   if (context.groundingCache && suggestions.length > 0) {
     context.groundingCache.proposedSuggestions = mergeScoutSuggestions(
       context.groundingCache.proposedSuggestions,
-      suggestions
+      suggestions,
+      { preferIncoming: true }
     );
   }
 
+  const status: ProposeWaypointActionsResult['status'] =
+    suggestions.length === 0 ? 'rejected' : rejected.length > 0 ? 'partial' : 'submitted';
+  const message =
+    status === 'submitted'
+      ? 'All waypoint suggestion cards have been submitted for 1-click driver preview and approval. Do NOT call propose_waypoint_actions again; write your concise final summary for the driver now.'
+      : status === 'partial'
+      ? 'Accepted valid cards and rejected invalid entries (see rejected list). Fix only the rejected entries or proceed to your concise final summary.'
+      : 'No actions were accepted (see rejected list). Fix the rejected entries and retry once.';
+
   return {
+    status,
+    message,
     accepted_count: suggestions.length,
     total_proposed: context.groundingCache
       ? context.groundingCache.proposedSuggestions.length

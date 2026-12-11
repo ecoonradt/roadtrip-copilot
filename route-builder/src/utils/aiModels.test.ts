@@ -35,4 +35,24 @@ describe('groupModelsByProvider', () => {
       'global.xai.grok-4.7',
     ]);
   });
+
+  it('places recommended models in a top Recommended group sorted by rank without duplicating them below', () => {
+    const models: AiModelOption[] = [
+      { id: 'us.amazon.nova-2-lite-v1:0', name: 'US Amazon Nova 2 Lite', provider: 'Amazon', description: '', role: 'both', recommended: true, recommendedRank: 6, recommendedBadge: 'Budget' },
+      { id: 'global.amazon.nova-2-lite-v1:0', name: 'Global Amazon Nova 2 Lite', provider: 'Amazon', description: '', role: 'both' },
+      { id: 'us.anthropic.claude-sonnet-5-5', name: 'US Anthropic Claude Sonnet 5.5', provider: 'Anthropic', description: '', role: 'both', recommended: true, recommendedRank: 1, recommendedBadge: 'Best Overall' },
+      { id: 'us.moonshotai.kimi-k3', name: 'US Moonshot AI Kimi K3', provider: 'Moonshot AI', description: '', role: 'both', recommended: true, recommendedRank: 3, recommendedBadge: 'Thorough Research' },
+    ];
+
+    const grouped = groupModelsByProvider(models);
+
+    expect(grouped.map((g) => g.provider)).toEqual(['Recommended', 'Amazon']);
+    expect(grouped[0].models.map((m) => m.id)).toEqual([
+      'us.anthropic.claude-sonnet-5-5',
+      'us.moonshotai.kimi-k3',
+      'us.amazon.nova-2-lite-v1:0',
+    ]);
+    // Non-recommended Global Nova stays under Amazon; Anthropic & Moonshot AI had no other models so no empty groups
+    expect(grouped[1].models.map((m) => m.id)).toEqual(['global.amazon.nova-2-lite-v1:0']);
+  });
 });

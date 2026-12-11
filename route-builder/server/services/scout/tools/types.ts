@@ -305,7 +305,7 @@ export const SCOUT_TOOL_DECLARATIONS: ScoutToolDeclaration[] = [
               },
               name: {
                 type: 'string',
-                description: 'Human-friendly stop display title',
+                description: 'Required for add_waypoint and update_waypoint: human-friendly stop display title',
               },
               place_name: {
                 type: 'string',
