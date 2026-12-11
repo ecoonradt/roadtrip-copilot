@@ -7,7 +7,7 @@ import type {
   ScoutActivity,
   ScoutWaypointSummary,
 } from '../../types/scout.js';
-import type { ToolDeclaration } from '../../types/ai.js';
+import type { AiConversationMessage, ToolDeclaration } from '../../types/ai.js';
 import type { GenerationOptions, AiHarnessAdapter } from '../ai/aiService.js';
 import { AiService } from '../ai/aiService.js';
 import { createDefaultAiService } from '../ai/aiRegistry.js';
@@ -17,6 +17,9 @@ import {
   SCOUT_TOOL_DECLARATIONS,
   ScoutToolLibrary,
   createTurnGroundingCache,
+  hydrateSuggestionFromResolvedPlaces,
+  normalizeAndHydrateSuggestions,
+  mergeScoutSuggestions,
   isInTransitOrAnchorSuggestion,
   matchResolvedPlaceForSuggestion,
   type PlaceMatchCandidate,
@@ -28,19 +31,19 @@ import {
 export {
   isValidGooglePlaceId,
   validateScoutPlaceId,
+  hydrateSuggestionFromResolvedPlaces,
   isInTransitOrAnchorSuggestion,
   matchResolvedPlaceForSuggestion,
   type PlaceMatchCandidate,
 };
 
-/**
- * Builds the comprehensive domain prompt for Route Scout (pure road-trip domain, harness-agnostic).
- */
-export function buildScoutDomainPrompt(
-  request: ScoutChatRequest,
-  sanitize: (value: string) => string = (value) => value
-): string {
-  const { scope, messages, tripContext } = request;
+export interface ScoutDomainPromptParts {
+  systemPrompt: string;
+  messages: AiConversationMessage[];
+}
+
+function buildScoutContextBlock(request: ScoutChatRequest): string {
+  const { scope, tripContext } = request;
 
   let contextBlock = `TRIP LEVEL CONTEXT:\n- Trip Name: ${tripContext.tripName}\n`;
   if (tripContext.date) contextBlock += `- Planned Date: ${tripContext.date}\n`;
@@ -127,26 +130,19 @@ export function buildScoutDomainPrompt(
     }
   }
 
-  let conversationHistory = '';
-  if (messages.length > 0) {
-    conversationHistory = `\nCONVERSATION HISTORY:\n`;
-    messages.forEach((msg) => {
-      const sender = msg.role === 'user' ? 'User' : 'Route Scout';
-      const cleanContent = msg.role === 'assistant' ? sanitize(msg.content) : msg.content;
-      conversationHistory += `${sender}: ${cleanContent}\n\n`;
-    });
-  }
+  return contextBlock.trimEnd();
+}
 
-  return `MISSION & ROLE:
+const SCOUT_DOMAIN_SYSTEM_INSTRUCTIONS = `MISSION & ROLE:
 You are Route Scout, an expert scenic road-trip co-pilot and navigator embedded in the Roadtrip Co-Pilot Route Builder studio.
 Your mission is to help the driver audit waypoints, discover scenic overlooks, find vetted meal and fuel stops along highway corridors, and verify route logistics.
 
 GUIDELINES:
 1. Provide practical, driver-oriented advice: parking accessibility (e.g. pull-offs vs steep lots), paved vs dirt roads, scenic value, pacing, daylight/golden hour timing, and local tips.
-2. NEVER claim you added or changed a waypoint yourself. The human driver always has final approval. Suggest ideas naturally.
+2. NEVER claim you already modified or added a waypoint yourself—the human driver always has final 1-click approval. Emitting structured waypoint suggestion cards IS how you offer verified options for the driver's 1-click preview and approval (it never modifies the route automatically). Do NOT ask "Would you like me to add any of these?" or "Say the go-ahead and I'll prepare coordinates" without already emitting the verified suggestion cards when the driver asks for stop recommendations or route fixes.
 3. Keep responses conversational, concise, and helpful (typically 2-4 focused paragraphs).
-4. When you recommend adding new stops, updating an existing waypoint's coordinates/dwell, or deleting a redundant or broken waypoint, append an exact structured JSON block at the very end using the format below. You are ABLE to emit multiple suggestion cards in the array when genuinely appropriate (for instance, if an audit warrants updating the current stop to a drive-by AND adding a specific recommended viewpoint/pull-off). However, do not force or spam multiple cards when a single targeted recommendation or simple reassurance is sufficient.
-5. If no waypoint actions are needed (e.g. general questions or reassurance), do not include the json:suggestions block.
+4. When you recommend adding new stops, updating an existing waypoint's coordinates/dwell, or deleting a redundant or broken waypoint, ALWAYS emit structured suggestion actions with verified coordinates, dwell times, and alert copy. You are ABLE to emit multiple suggestion cards when genuinely appropriate (for instance, recommending 2-3 verified stops along the corridor, or updating a stop AND adding a viewpoint). Do not force or spam multiple cards when a single targeted recommendation or simple reassurance is sufficient.
+5. If no waypoint actions are needed (e.g. general questions or reassurance), do not emit suggestion actions or a json:suggestions block.
 6. DRIVE-BY WAYPOINTS MUST NEVER LEAVE THE HIGHWAY:
    - A drive-by waypoint (or scenic pull-off intended as an in-transit notification trigger with 0m dwell) exists purely to trigger spoken audio or heads-up alerts from the app as the driver passes by.
    - A drive-by waypoint must NEVER take the driver off the highway. Its coordinates MUST lie directly on the active highway centerline or driving corridor.
@@ -167,8 +163,8 @@ GUIDELINES:
 9. SCENIC DRIVE-BY PLACEMENT & DECOUPLING TITLES FROM SCENIC INTENT:
    - TIMING & PLACEMENT: In-transit scenic announcements must fire *at or before the beginning of the scenic transition* (e.g. where the highway begins its climb into the foothills or pines, or as a vista first comes into view), rather than near the end of the leg where the scenery is already behind the driver.
    - DECOUPLING TITLES FROM INTENT: Waypoint titles in draft itineraries often carry nearby town names (e.g. "Mountain Pass / Valley View") or legacy labels. Do not over-index on the title or assume the question is a forensic audit of the town's location. Focus on the experiential intent expressed in the driver's question, alert title, and spoken audio (e.g. "Climbing into Pine Country").
-    - SYNCHRONIZE TITLE & AUDIO UPON RELOCATION: When relocating a scenic trigger earlier along the corridor (e.g. moving from a summit back to where the scenic highway ascent begins), enthusiastically update the waypoint title (e.g. "Climbing into Pine Country") and refresh the spoken audio to match the new location.
-    - ANTICIPATORY FUTURE TENSE: In-transit spoken audio must ALWAYS use anticipatory future phrasing (e.g. "Approaching [Name] ahead...", "Coming up ahead in about half a mile...", "Prepare to see [Name] ahead..."). NEVER use present or past tense ("Now cruising along...", "Driving past...", "Passing...") because proximity alerts fire in advance before the vehicle reaches the point.
+   - SYNCHRONIZE TITLE & AUDIO UPON RELOCATION: When relocating a scenic trigger earlier along the corridor (e.g. moving from a summit back to where the scenic highway ascent begins), enthusiastically update the waypoint title (e.g. "Climbing into Pine Country") and refresh the spoken audio to match the new location.
+   - ANTICIPATORY FUTURE TENSE: In-transit spoken audio must ALWAYS use anticipatory future phrasing (e.g. "Approaching [Name] ahead...", "Coming up ahead in about half a mile...", "Prepare to see [Name] ahead..."). NEVER use present or past tense ("Now cruising along...", "Driving past...", "Passing...") because proximity alerts fire in advance before the vehicle reaches the point.
 10. ROUTE AUDITING & REPAIR:
    - When the driver asks to audit the route or fix coordinates (e.g. "some waypoints take me off the highway", "the fuel stop is in a trailer park", or "fix drive-by points"), inspect all waypoints on the active day or focused stop.
    - Identify which waypoints depart from the highway or point to wrong locations, explain the error clearly to the driver, and emit concrete "update_waypoint" suggestion cards with the exact, verified highway coordinates and corrected names/dwells so the driver can apply the fixes with 1 click.
@@ -199,7 +195,7 @@ GUIDELINES:
      * AUTHENTIC ENTRANCES FOR PHYSICAL STOPS (HOTELS, MEALS, FUEL, STOPS, OVERLOOKS):
        - ALWAYS provide clean establishment names in "place_name" for physical stops (lodging, meals, fuel, visitor centers) and POIs. While "name" is the human-facing display title (e.g. "Maverik (West Main St)", "Flagstaff / Little America Hotel"), "place_name" MUST be the clean, exact establishment title without parenthetical qualifiers or slash prefixes (e.g. "Maverik", "Little America Hotel", "Red Rock Park"). Google Maps navigation links rely on "place_name" to prevent ambiguous search prompts ("Did you mean:").
        - ALWAYS provide the verified street address in "address".
-       - GOOGLE PLACE IDS: When researching via web search or official venue listings, if you discover an authentic Google Maps listing or URL containing a Place ID or 0x...:0x... entity, include the authentic "google_place_id". Never invent or guess arbitrary Place IDs from memory. The app automatically validates all Place IDs against Google's binary protobuf schema before accepting them.
+       - GOOGLE PLACE IDS: When researching via official venue listings, if you discover an authentic Google Maps listing or URL containing a Place ID or 0x...:0x... entity, include the authentic "google_place_id". Never invent or guess arbitrary Place IDs from memory. The app automatically validates all Place IDs against Google's binary protobuf schema before accepting them.
        - For scenic overlooks with parking, place coordinates on the paved visitor parking lot / access drive, NOT out on a pedestrian cliff rim or hiking trail.
      * FINAL LODGING & DESTINATION OVERNIGHT STOPS:
        - The final stop of a day's driving route is the overnight destination. It does not have a departure time. Preserve dwell_minutes as 0 (overnight) for final lodging stops.
@@ -210,7 +206,7 @@ GUIDELINES:
    - Normal highway cruising legs average 50-65 mph.
    - If a driving leg between highway waypoints shows an unusually low average speed (< 25-30 mph) over a multi-mile distance along an active highway corridor, warn the driver that the preceding or target waypoint is likely misplaced off the highway on unpaved dirt tracks or residential streets rather than on the highway centerline.
 
-JSON SUGGESTIONS BLOCK FORMAT (Append at the end if making concrete recommendations):
+JSON SUGGESTIONS BLOCK FORMAT (Append at the very end of your final reply whenever making concrete waypoint recommendations, unless you already submitted those exact actions via structured suggestion submission):
 \`\`\`json:suggestions
 [
   {
@@ -261,6 +257,86 @@ JSON SUGGESTIONS BLOCK FORMAT (Append at the end if making concrete recommendati
 \`\`\`
 
 Allowed types: "origin", "destination", "scenic_pull_off", "scenic_drive_by", "meal", "fuel", "lodging", "stop".
+
+FINAL RESPONSE CHECKLIST:
+- Stay strictly anchored to the actual highway corridor and stops in TRIP LEVEL CONTEXT; never suggest off-corridor detours unless explicitly requested.
+- Verify physical stop addresses/coordinates and highway drive-by coordinates before recommending them; never invent Place IDs or coordinates from memory.
+- Whenever recommending concrete stops or route edits, emit structured suggestion cards with anticipatory future-tense notification copy—do NOT just ask permission to add them later.`;
+
+/**
+ * Builds structured system instructions and normalized alternating conversation messages
+ * for Route Scout (pure road-trip domain, harness-agnostic).
+ */
+export function buildScoutDomainPromptParts(
+  request: ScoutChatRequest,
+  sanitize: (value: string) => string = (value) => value
+): ScoutDomainPromptParts {
+  const contextBlock = buildScoutContextBlock(request);
+
+  const normalizedMessages: AiConversationMessage[] = [];
+  for (const msg of request.messages) {
+    const rawContent = msg.role === 'assistant' ? sanitize(msg.content) : msg.content;
+    const content = rawContent.trim();
+    if (!content) continue;
+    const prev = normalizedMessages[normalizedMessages.length - 1];
+    if (prev && prev.role === msg.role) {
+      prev.content = `${prev.content}\n\n${content}`;
+    } else {
+      normalizedMessages.push({ role: msg.role, content });
+    }
+  }
+
+  // Ensure the conversation begins with a user turn (required by multi-turn chat APIs)
+  if (normalizedMessages.length > 0 && normalizedMessages[0].role !== 'user') {
+    normalizedMessages.unshift({
+      role: 'user',
+      content: 'Review my active road trip itinerary.',
+    });
+  }
+
+  if (normalizedMessages.length === 0) {
+    normalizedMessages.push({
+      role: 'user',
+      content: `${contextBlock}\n\nPlease respond to the latest User request.`,
+    });
+  } else {
+    const last = normalizedMessages[normalizedMessages.length - 1];
+    if (last.role === 'user') {
+      last.content = `${contextBlock}\n\nUSER REQUEST:\n${last.content}`;
+    } else {
+      normalizedMessages.push({
+        role: 'user',
+        content: `${contextBlock}\n\nPlease respond to the latest User request.`,
+      });
+    }
+  }
+
+  return {
+    systemPrompt: SCOUT_DOMAIN_SYSTEM_INSTRUCTIONS,
+    messages: normalizedMessages,
+  };
+}
+
+/**
+ * Builds the comprehensive domain prompt for Route Scout (pure road-trip domain, harness-agnostic).
+ */
+export function buildScoutDomainPrompt(
+  request: ScoutChatRequest,
+  sanitize: (value: string) => string = (value) => value
+): string {
+  const contextBlock = buildScoutContextBlock(request);
+
+  let conversationHistory = '';
+  if (request.messages.length > 0) {
+    conversationHistory = `\nCONVERSATION HISTORY:\n`;
+    request.messages.forEach((msg) => {
+      const sender = msg.role === 'user' ? 'User' : 'Route Scout';
+      const cleanContent = msg.role === 'assistant' ? sanitize(msg.content) : msg.content;
+      conversationHistory += `${sender}: ${cleanContent}\n\n`;
+    });
+  }
+
+  return `${SCOUT_DOMAIN_SYSTEM_INSTRUCTIONS}
 
 ${contextBlock}
 ${conversationHistory}
@@ -317,72 +393,6 @@ export function separateThoughtAndReply(
 
 
 /**
- * Hydrates an AI suggestion with verified establishment names, addresses,
- * Google Place IDs, and authentic physical entrance coordinates from grounded tool calls.
- * Never mutates the input suggestion object.
- */
-export function hydrateSuggestionFromResolvedPlaces(
-  suggestion: ScoutSuggestion,
-  resolvedPlaces?: ResolvedPlaceRecord[],
-  knownPlaceIds?: Set<string>
-): ScoutSuggestion {
-  const result: ScoutSuggestion = { ...suggestion };
-  if (!resolvedPlaces || resolvedPlaces.length === 0) return result;
-
-  if (isInTransitOrAnchorSuggestion(result)) {
-    result.google_place_id = undefined;
-    return result;
-  }
-
-  if (result.action !== 'add_waypoint' && result.action !== 'update_waypoint') {
-    return result;
-  }
-
-  const matched = matchResolvedPlaceForSuggestion(
-    {
-      action: result.action,
-      name: result.name,
-      place_name: result.place_name,
-      address: result.address,
-      google_place_id: result.google_place_id,
-      type: result.type,
-      dwell_minutes: result.dwell_minutes,
-      is_route_anchor: result.is_route_anchor,
-      lat: result.lat,
-      lng: result.lng,
-    },
-    resolvedPlaces
-  );
-  if (matched) {
-    if (
-      !result.google_place_id &&
-      matched.google_place_id &&
-      validateScoutPlaceId(matched.google_place_id, knownPlaceIds)
-    ) {
-      result.google_place_id = matched.google_place_id;
-    }
-    if (matched.place_name && matched.place_name.trim().length > 0) {
-      result.place_name = matched.place_name.trim();
-    }
-    if (matched.address && matched.address.trim().length > 0) {
-      result.address = matched.address.trim();
-    }
-    if (
-      result.type === 'meal' ||
-      result.type === 'fuel' ||
-      result.type === 'lodging' ||
-      result.type === 'stop' ||
-      (suggestion.google_place_id && matched.google_place_id === suggestion.google_place_id)
-    ) {
-      result.lat = Number(matched.lat.toFixed(6));
-      result.lng = Number(matched.lng.toFixed(6));
-    }
-  }
-
-  return result;
-}
-
-/**
  * Parses Route Scout output, extracting markdown conversation and structured suggestion actions.
  */
 export function parseScoutResponse(
@@ -399,7 +409,7 @@ export function parseScoutResponse(
   }
 
   let reply = rawOutput.trim();
-  const suggestions: ScoutSuggestion[] = [];
+  let suggestions: ScoutSuggestion[] = [];
 
   const hasSuggestionsTag = /```(?:json:suggestions)\b/i.test(rawOutput);
   const closedExplicitBlock = rawOutput.match(/```(?:json:suggestions)\s*([\s\S]*?)\s*```/i);
@@ -423,257 +433,29 @@ export function parseScoutResponse(
       }
     } else {
       try {
-        const parsedArray = JSON.parse(trimmedJson);
+        const parsedArray: unknown = JSON.parse(trimmedJson);
         if (!Array.isArray(parsedArray)) {
           if (hasSuggestionsTag) {
             throw new MalformedAiResponseError('AI response suggestions block did not contain a JSON array');
           }
         } else {
-          parsedArray.forEach((item, index) => {
-          if (
-            typeof item === 'object' &&
-            item !== null &&
-            (item.action === 'add_waypoint' || item.action === 'update_waypoint')
-          ) {
-            const targetWaypointId =
-              typeof item.targetWaypointId === 'string' && item.targetWaypointId.trim().length > 0
-                ? item.targetWaypointId.trim()
-                : typeof item.target_waypoint_id === 'string' && item.target_waypoint_id.trim().length > 0
-                ? item.target_waypoint_id.trim()
-                : undefined;
-
-            const matchedWp =
-              item.action === 'update_waypoint' && targetWaypointId && options?.tripWaypoints
-                ? options.tripWaypoints.find((w) => w.id === targetWaypointId)
-                : undefined;
-
-            const place_name =
-              typeof item.place_name === 'string' && item.place_name.trim().length > 0
-                ? item.place_name.trim()
-                : typeof item.placeName === 'string' && item.placeName.trim().length > 0
-                ? item.placeName.trim()
-                : undefined;
-
-            const rawPlaceId =
-              typeof item.google_place_id === 'string' && item.google_place_id.trim().length > 0
-                ? item.google_place_id.trim()
-                : typeof item.placeId === 'string' && item.placeId.trim().length > 0
-                ? item.placeId.trim()
-                : undefined;
-
-            const validatedPlaceId = validateScoutPlaceId(rawPlaceId, options?.knownPlaceIds);
-
-            const rawIsAnchor =
-              typeof item.is_route_anchor === 'boolean'
-                ? item.is_route_anchor
-                : typeof item.isRouteAnchor === 'boolean'
-                ? item.isRouteAnchor
-                : undefined;
-
-            const resolvedType =
-              typeof item.type === 'string' && item.type.trim().length > 0
-                ? item.type.trim()
-                : matchedWp?.type || 'scenic_pull_off';
-
-            const resolvedDwellMinutes =
-              typeof item.dwell_minutes === 'number' && Number.isFinite(item.dwell_minutes) && item.dwell_minutes >= 0
-                ? item.dwell_minutes
-                : matchedWp && typeof matchedWp.dwell_minutes === 'number'
-                ? matchedWp.dwell_minutes
-                : resolvedType === 'scenic_drive_by'
-                ? 0
-                : 15;
-
-            // Physical stops (lodging, meal, fuel, stop, origin, destination, or explicit dwell > 0) are NEVER pass-through anchors
-            const isPhysical =
-              resolvedType === 'lodging' ||
-              resolvedType === 'meal' ||
-              resolvedType === 'fuel' ||
-              resolvedType === 'stop' ||
-              resolvedType === 'origin' ||
-              resolvedType === 'destination' ||
-              (typeof item.dwell_minutes === 'number' && item.dwell_minutes > 0);
-
-            const is_route_anchor = isPhysical ? false : rawIsAnchor;
-
-            const inTransitOrAnchor = isInTransitOrAnchorSuggestion({
-              type: resolvedType,
-              dwell_minutes: resolvedDwellMinutes,
-              is_route_anchor,
-            });
-
-            // Backfill missing coordinates from resolvedPlaces or matchedWp when omitted by the model (F-35)
-            let resolvedLat: number | undefined =
-              typeof item.lat === 'number' && Number.isFinite(item.lat) ? item.lat : undefined;
-            let resolvedLng: number | undefined =
-              typeof item.lng === 'number' && Number.isFinite(item.lng) ? item.lng : undefined;
-
-            if (
-              (resolvedLat === undefined || resolvedLng === undefined) &&
-              options?.resolvedPlaces &&
-              !inTransitOrAnchor
-            ) {
-              const matchedPlace = matchResolvedPlaceForSuggestion(
-                {
-                  action: item.action,
-                  name: typeof item.name === 'string' ? item.name : matchedWp?.name,
-                  place_name,
-                  address: typeof item.address === 'string' ? item.address : undefined,
-                  google_place_id: validatedPlaceId,
-                  type: resolvedType,
-                  dwell_minutes: resolvedDwellMinutes,
-                  is_route_anchor,
-                  lat: resolvedLat ?? matchedWp?.lat,
-                  lng: resolvedLng ?? matchedWp?.lng,
-                },
-                options.resolvedPlaces
-              );
-              if (matchedPlace) {
-                resolvedLat = matchedPlace.lat;
-                resolvedLng = matchedPlace.lng;
-              }
-            }
-
-            if ((resolvedLat === undefined || resolvedLng === undefined) && matchedWp) {
-              resolvedLat = matchedWp.lat;
-              resolvedLng = matchedWp.lng;
-            }
-
-            if (
-              resolvedLat === undefined ||
-              resolvedLng === undefined ||
-              !Number.isFinite(resolvedLat) ||
-              !Number.isFinite(resolvedLng) ||
-              resolvedLat < -90 ||
-              resolvedLat > 90 ||
-              resolvedLng < -180 ||
-              resolvedLng > 180
-            ) {
-              return;
-            }
-
-            const newId =
-              typeof item.newId === 'string' && item.newId.trim().length > 0
-                ? item.newId.trim()
-                : typeof item.new_id === 'string' && item.new_id.trim().length > 0
-                ? item.new_id.trim()
-                : undefined;
-
-            const baseSug: ScoutSuggestion = {
-              id: `scout_sug_${Date.now()}_${index}`,
-              action: item.action,
-              name:
-                typeof item.name === 'string' && item.name.trim().length > 0
-                  ? item.name
-                  : matchedWp?.name || 'Suggested Stop',
-              place_name,
-              type: resolvedType,
-              lat: Number(resolvedLat.toFixed(6)),
-              lng: Number(resolvedLng.toFixed(6)),
-              dwell_minutes: resolvedDwellMinutes,
-              trigger_radius_miles:
-                typeof item.trigger_radius_miles === 'number' && Number.isFinite(item.trigger_radius_miles)
-                  ? item.trigger_radius_miles
-                  : matchedWp?.trigger_radius_miles ?? 2.0,
-              reason: typeof item.reason === 'string' ? item.reason : 'Recommended by Route Scout',
-              insertAfterWaypointId:
-                typeof item.insertAfterWaypointId === 'string' ? item.insertAfterWaypointId : undefined,
-              targetWaypointId,
-              newId,
-              address:
-                typeof item.address === 'string' && item.address.trim().length > 0
-                  ? item.address.trim()
-                  : undefined,
-              google_place_id: inTransitOrAnchor ? undefined : validatedPlaceId,
-              is_route_anchor,
-              notification:
-                resolvedType !== 'stop' &&
-                typeof item.notification === 'object' && item.notification !== null
-                  ? {
-                      title: typeof item.notification.title === 'string' ? item.notification.title : '',
-                      message: typeof item.notification.message === 'string' ? item.notification.message : '',
-                      speech: typeof item.notification.speech === 'string' ? item.notification.speech : '',
-                    }
-                  : undefined,
-            };
-            const hydrated = hydrateSuggestionFromResolvedPlaces(
-              baseSug,
-              options?.resolvedPlaces,
-              options?.knownPlaceIds
-            );
-            suggestions.push(hydrated);
-          } else if (
-            typeof item === 'object' &&
-            item !== null &&
-            item.action === 'delete_waypoint'
-          ) {
-            const targetWaypointId =
-              typeof item.targetWaypointId === 'string' && item.targetWaypointId.trim().length > 0
-                ? item.targetWaypointId.trim()
-                : typeof item.target_waypoint_id === 'string' && item.target_waypoint_id.trim().length > 0
-                ? item.target_waypoint_id.trim()
-                : undefined;
-
-            if (!targetWaypointId || suggestions.some((s) => s.action === 'delete_waypoint' && s.targetWaypointId === targetWaypointId)) {
-              return;
-            }
-
-            const matchedWp = options?.tripWaypoints?.find((w) => w.id === targetWaypointId);
-            // When tripWaypoints are provided, strictly require targetWaypointId to exist in tripWaypoints
-            // and take authoritative name/type/lat/lng from matchedWp to prevent card spoofing or (0,0) Null Island (F-34).
-            if (options?.tripWaypoints && options.tripWaypoints.length > 0 && !matchedWp) {
-              return;
-            }
-
-            const lat = matchedWp
-              ? Number(matchedWp.lat.toFixed(6))
-              : typeof item.lat === 'number' && Number.isFinite(item.lat)
-              ? Number(item.lat.toFixed(6))
-              : 0;
-            const lng = matchedWp
-              ? Number(matchedWp.lng.toFixed(6))
-              : typeof item.lng === 'number' && Number.isFinite(item.lng)
-              ? Number(item.lng.toFixed(6))
-              : 0;
-            const name = matchedWp
-              ? matchedWp.name
-              : typeof item.name === 'string' && item.name.trim().length > 0
-              ? item.name.trim()
-              : 'Remove Stop';
-            const type = matchedWp
-              ? matchedWp.type
-              : typeof item.type === 'string' && item.type.trim().length > 0
-              ? item.type.trim()
-              : 'stop';
-            const reason =
-              typeof item.reason === 'string' && item.reason.trim().length > 0
-                ? item.reason.trim()
-                : 'Recommended for removal by Route Scout';
-
-            suggestions.push({
-              id: `scout_sug_${Date.now()}_${index}`,
-              action: 'delete_waypoint',
-              name,
-              type,
-              lat,
-              lng,
-              targetWaypointId,
-              reason,
-            });
-          }
-        });
+          suggestions = normalizeAndHydrateSuggestions(parsedArray, {
+            knownPlaceIds: options?.knownPlaceIds,
+            resolvedPlaces: options?.resolvedPlaces,
+            tripWaypoints: options?.tripWaypoints,
+          }).suggestions;
+        }
+        // Strip the code block from the user-facing text
+        reply = (matchedBlockString ? rawOutput.replace(matchedBlockString, '') : rawOutput).trim();
+      } catch (err: unknown) {
+        if (err instanceof MalformedAiResponseError) throw err;
+        if (hasSuggestionsTag) {
+          throw new MalformedAiResponseError('AI response contained an unparseable suggestions block');
+        }
+        // If parsing fails on generic json block, preserve raw output
       }
-      // Strip the code block from the user-facing text
-      reply = (matchedBlockString ? rawOutput.replace(matchedBlockString, '') : rawOutput).trim();
-    } catch (err: unknown) {
-      if (err instanceof MalformedAiResponseError) throw err;
-      if (hasSuggestionsTag) {
-        throw new MalformedAiResponseError('AI response contained an unparseable suggestions block');
-      }
-      // If parsing fails on generic json block, preserve raw output
     }
   }
-}
 
   const separated = separateThoughtAndReply(reply, options?.sanitize);
   return {
@@ -745,10 +527,23 @@ export class ScoutService {
 
   private recordCustomToolGrounding(
     name: string,
-    _args: Record<string, unknown>,
+    args: Record<string, unknown>,
     result: unknown,
-    cache: TurnGroundingCache
+    cache: TurnGroundingCache,
+    tripWaypoints?: ScoutWaypointSummary[]
   ): void {
+    if (name === 'propose_waypoint_actions' && Array.isArray(args.actions)) {
+      const { suggestions } = normalizeAndHydrateSuggestions(args.actions, {
+        knownPlaceIds: cache.knownPlaceIds,
+        resolvedPlaces: cache.resolvedPlaces,
+        tripWaypoints,
+        idOffset: cache.proposedSuggestions.length,
+      });
+      if (suggestions.length > 0) {
+        cache.proposedSuggestions = mergeScoutSuggestions(cache.proposedSuggestions, suggestions);
+      }
+      return;
+    }
     if (name !== 'resolve_and_standardize_place' || !result || typeof result !== 'object') {
       return;
     }
@@ -834,13 +629,15 @@ export class ScoutService {
     const sessionId = request.sessionId || `scout_${Date.now()}`;
     const sanitize = (text: string) => adapter.sanitizeResponse(text);
     const domainPrompt = adapter.decorateScoutPrompt(buildScoutDomainPrompt(request, sanitize));
+    const promptParts = buildScoutDomainPromptParts(request, sanitize);
+    const systemPrompt = adapter.decorateScoutPrompt(promptParts.systemPrompt);
 
     const groundingCache = createTurnGroundingCache(request.tripContext?.waypoints);
 
     const turnDispatcher = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
       if (this.customToolDispatcher) {
         const customRes = await this.customToolDispatcher(name, args);
-        this.recordCustomToolGrounding(name, args, customRes, groundingCache);
+        this.recordCustomToolGrounding(name, args, customRes, groundingCache, request.tripContext?.waypoints);
         return customRes;
       }
       return this.toolLibrary.executeTool(name, args, {
@@ -857,9 +654,15 @@ export class ScoutService {
         this.tools,
         turnDispatcher,
         () => {},
-        { modelId: activeModelId, abortSignal: options.abortSignal, onUsage: options.onUsage }
+        {
+          modelId: activeModelId,
+          abortSignal: options.abortSignal,
+          onUsage: options.onUsage,
+          systemPrompt,
+          messages: promptParts.messages,
+        }
       );
-      const { reply, suggestions, thought } = parseScoutResponse(
+      const parsed = parseScoutResponse(
         adapter.sanitizeResponse(streamRes.text),
         {
           knownPlaceIds: groundingCache.knownPlaceIds,
@@ -868,12 +671,13 @@ export class ScoutService {
           sanitize,
         }
       );
+      const suggestions = mergeScoutSuggestions(groundingCache.proposedSuggestions, parsed.suggestions);
       return {
-        reply,
+        reply: parsed.reply,
         suggestions,
         sessionId,
         engine: adapter.id,
-        thought,
+        thought: parsed.thought,
         modelId: activeModelId,
         inputTokens: streamRes.inputTokens,
         outputTokens: streamRes.outputTokens,
@@ -929,13 +733,15 @@ export class ScoutService {
     const sessionId = request.sessionId || `scout_${Date.now()}`;
     const sanitize = (text: string) => adapter.sanitizeResponse(text);
     const domainPrompt = adapter.decorateScoutPrompt(buildScoutDomainPrompt(request, sanitize));
+    const promptParts = buildScoutDomainPromptParts(request, sanitize);
+    const systemPrompt = adapter.decorateScoutPrompt(promptParts.systemPrompt);
 
     const groundingCache = createTurnGroundingCache(request.tripContext?.waypoints);
 
     const turnDispatcher = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
       if (this.customToolDispatcher) {
         const customRes = await this.customToolDispatcher(name, args);
-        this.recordCustomToolGrounding(name, args, customRes, groundingCache);
+        this.recordCustomToolGrounding(name, args, customRes, groundingCache, request.tripContext?.waypoints);
         return customRes;
       }
       return this.toolLibrary.executeTool(name, args, {
@@ -965,14 +771,20 @@ export class ScoutService {
           onEvent(streamEvt);
         }
       },
-      { modelId: activeModelId, abortSignal: options.abortSignal, onUsage: options.onUsage }
+      {
+        modelId: activeModelId,
+        abortSignal: options.abortSignal,
+        onUsage: options.onUsage,
+        systemPrompt,
+        messages: promptParts.messages,
+      }
     );
 
     if (options.abortSignal?.aborted) {
       throw new Error('Request aborted');
     }
 
-    const { reply, suggestions, thought } = parseScoutResponse(
+    const parsed = parseScoutResponse(
       adapter.sanitizeResponse(streamRes.text),
       {
         knownPlaceIds: groundingCache.knownPlaceIds,
@@ -981,15 +793,16 @@ export class ScoutService {
         sanitize,
       }
     );
+    const suggestions = mergeScoutSuggestions(groundingCache.proposedSuggestions, parsed.suggestions);
     if (suggestions.length > 0) {
       onEvent({ event: 'suggestions', data: { suggestions } });
     }
     const doneResponse: ScoutChatResponse = {
-      reply,
+      reply: parsed.reply,
       suggestions,
       sessionId,
       engine: adapter.id,
-      thought,
+      thought: parsed.thought,
       activities: activities.length > 0 ? activities : undefined,
       modelId: activeModelId,
       inputTokens: streamRes.inputTokens,

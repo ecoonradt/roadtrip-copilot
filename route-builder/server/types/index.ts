@@ -69,6 +69,7 @@ export interface RouteLeg {
   durationSeconds: number;
   durationMinutes: number;
   summary?: string;
+  highwayRefs?: string[];
 }
 
 export interface RouteResponse {

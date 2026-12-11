@@ -7,6 +7,7 @@ import {
   ConverseStreamCommand,
   type Message,
   type ContentBlock,
+  type SystemContentBlock,
   type ToolConfiguration,
   type ToolResultStatus,
 } from '@aws-sdk/client-bedrock-runtime';
@@ -21,6 +22,7 @@ import {
 import type { DocumentType } from '@smithy/types';
 import type {
   AiModelOption,
+  AiConversationMessage,
   ToolDeclaration,
   GenerateOptions,
   GenerateStreamWithToolsResult,
@@ -44,9 +46,91 @@ export { InvalidModelError, PricingUnavailableError };
 
 export const DEFAULT_BEDROCK_SCOUT_MODEL_ID = 'us.moonshotai.kimi-k3';
 export const DEFAULT_BEDROCK_COPYWRITER_MODEL_ID = 'us.amazon.nova-2-lite-v1:0';
-export const MAX_TOOL_ITERATIONS = 5;
+export const MAX_TOOL_ITERATIONS = 10;
 export const MAX_TOOLS_PER_ITERATION = 8;
+export const SCOUT_MAX_TOKENS = 8192;
 export const MODEL_AVAILABILITY_TTL_MS = 5 * 60 * 1000;
+
+const TOOL_BUDGET_REACHED_NUDGE =
+  'You have reached the tool call budget for this turn. Do NOT request any additional tools. ' +
+  'Write your concise final response for the driver now using ONLY the verified tool results gathered above, ' +
+  'and include the ```json:suggestions``` block if you have not already submitted all recommended actions via propose_waypoint_actions.';
+
+function buildBedrockToolProtocol(tools: ToolDeclaration[]): string {
+  if (tools.length === 0) return '';
+  const names = new Set(tools.map((t) => t.name));
+  const lines: string[] = [
+    'TOOL EXECUTION PROTOCOL:',
+    '- You have live verification and routing tools attached in this session. Always use them to ground recommendations rather than guessing stops, addresses, coordinates, or detour times from memory.',
+    '- Batch independent tool calls in parallel within the same turn (for example, search or verify multiple candidates together) to keep responses fast.',
+  ];
+  if (names.has('resolve_and_standardize_place')) {
+    lines.push(
+      '- Use resolve_and_standardize_place for every physical stop (meal, fuel, lodging, scenic_pull_off) to verify its real address, entrance coordinates, and Google Place ID.'
+    );
+  }
+  if (names.has('snap_to_highway_corridor')) {
+    lines.push(
+      '- Use snap_to_highway_corridor for in-transit scenic_drive_by triggers or route anchors. Once it returns a snapped coordinate on the active route or highway corridor, accept it immediately rather than retrying repeatedly.'
+    );
+  }
+  if (names.has('propose_waypoint_actions')) {
+    lines.push(
+      '- Whenever you recommend adding, updating, or deleting waypoints, call propose_waypoint_actions to create 1-click preview/apply cards for the driver (calling it never modifies the route automatically). After submitting cards via propose_waypoint_actions, write a concise conversational summary without duplicating the JSON block in prose, and never ask permission to prepare coordinates or details.'
+    );
+  }
+  return lines.join('\n');
+}
+
+function buildBedrockReasoningFields(modelId: string): DocumentType | undefined {
+  const foundationId = toFoundationModelId(modelId);
+  if (foundationId.startsWith('amazon.nova-2-lite')) {
+    return {
+      reasoningConfig: {
+        type: 'enabled',
+        maxReasoningEffort: 'low',
+      },
+    } as unknown as DocumentType;
+  }
+  return undefined;
+}
+
+function normalizeBedrockMessages(
+  fallbackPrompt: string,
+  conversation?: AiConversationMessage[]
+): Message[] {
+  if (!Array.isArray(conversation) || conversation.length === 0) {
+    return [{ role: 'user', content: [{ text: fallbackPrompt }] }];
+  }
+
+  const normalized: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+  for (const msg of conversation) {
+    const text = typeof msg.content === 'string' ? msg.content.trim() : '';
+    if (!text) continue;
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === msg.role) {
+      prev.text = `${prev.text}\n\n${text}`;
+    } else {
+      normalized.push({ role: msg.role, text });
+    }
+  }
+
+  if (normalized.length === 0) {
+    return [{ role: 'user', content: [{ text: fallbackPrompt }] }];
+  }
+
+  if (normalized[0].role !== 'user') {
+    normalized.unshift({
+      role: 'user',
+      text: 'Review my active road trip itinerary.',
+    });
+  }
+
+  return normalized.map((m) => ({
+    role: m.role,
+    content: [{ text: m.text }],
+  }));
+}
 
 function sanitizeToolErrorMessage(rawMessage: string): string {
   return rawMessage
@@ -290,6 +374,18 @@ export function formatBedrockToolLabel(
 
   if (name === 'audit_corridor_waypoints') {
     return isDone ? 'Audited corridor waypoints' : 'Auditing corridor waypoints...';
+  }
+
+  if (name === 'propose_waypoint_actions') {
+    const count = Array.isArray(input.actions) ? input.actions.length : 0;
+    if (isDone) {
+      return count === 1
+        ? 'Prepared 1 waypoint suggestion card'
+        : count > 1
+        ? `Prepared ${count} waypoint suggestion cards`
+        : 'Prepared waypoint suggestion cards';
+    }
+    return 'Preparing waypoint suggestion cards...';
   }
 
   const cleanName = name.replace(/_/g, ' ');
@@ -1008,7 +1104,7 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
       }
     }
 
-    const messages: Message[] = [{ role: 'user', content: [{ text: prompt }] }];
+    const messages: Message[] = normalizeBedrockMessages(prompt, options?.messages);
     const toolConfig: ToolConfiguration | undefined =
       tools.length > 0
         ? ({
@@ -1024,9 +1120,23 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
           } as unknown as ToolConfiguration)
         : undefined;
 
+    const systemParts: string[] = [];
+    if (typeof options?.systemPrompt === 'string' && options.systemPrompt.trim().length > 0) {
+      systemParts.push(options.systemPrompt.trim());
+    }
+    const toolProtocol = buildBedrockToolProtocol(tools);
+    if (toolProtocol) {
+      systemParts.push(toolProtocol);
+    }
+    const systemBlocks: SystemContentBlock[] | undefined =
+      systemParts.length > 0 ? [{ text: systemParts.join('\n\n') }] : undefined;
+
+    const additionalModelRequestFields = buildBedrockReasoningFields(activeModelId);
+
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
-    let accumulatedFinalText = '';
+    let fallbackIntermediateText = '';
+    let streamedAnyDelta = false;
 
     for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
       if (options?.abortSignal?.aborted) {
@@ -1035,9 +1145,11 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
 
       const command = new ConverseStreamCommand({
         modelId: activeModelId,
+        ...(systemBlocks ? { system: systemBlocks } : {}),
         messages,
         ...(toolConfig ? { toolConfig } : {}),
-        inferenceConfig: { maxTokens: 4096 },
+        inferenceConfig: { maxTokens: SCOUT_MAX_TOKENS },
+        ...(additionalModelRequestFields ? { additionalModelRequestFields } : {}),
       });
 
       let turnRawText = '';
@@ -1046,6 +1158,10 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
       let stopReason: string | undefined = undefined;
       let usageEmittedForIteration = false;
       const toolUseMap = new Map<number, { toolUseId: string; name: string; inputJson: string }>();
+      const reasoningBlockMap = new Map<
+        number,
+        { text: string; signature?: string; redactedContent?: Uint8Array }
+      >();
 
       try {
         const response = await this.client.send(
@@ -1072,11 +1188,28 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
             });
           }
 
-          if (chunk.contentBlockDelta?.delta?.reasoningContent?.text) {
-            if (!emittedReasoningThought) {
-              emittedReasoningThought = true;
-              onChunk({ event: 'thought', data: { text: 'Reasoning through route options...' } });
+          const reasoningDelta = chunk.contentBlockDelta?.delta?.reasoningContent;
+          if (reasoningDelta) {
+            const idx = chunk.contentBlockDelta?.contentBlockIndex ?? 0;
+            const existingReasoning = reasoningBlockMap.get(idx) ?? { text: '' };
+            if (typeof reasoningDelta.text === 'string' && reasoningDelta.text.length > 0) {
+              existingReasoning.text += reasoningDelta.text;
+              if (!emittedReasoningThought) {
+                emittedReasoningThought = true;
+                onChunk({ event: 'thought', data: { text: 'Reasoning through route options...' } });
+              }
             }
+            if (typeof reasoningDelta.signature === 'string' && reasoningDelta.signature.length > 0) {
+              existingReasoning.signature = (existingReasoning.signature ?? '') + reasoningDelta.signature;
+            }
+            if (reasoningDelta.redactedContent) {
+              existingReasoning.redactedContent = reasoningDelta.redactedContent;
+              if (!emittedReasoningThought) {
+                emittedReasoningThought = true;
+                onChunk({ event: 'thought', data: { text: 'Reasoning through route options...' } });
+              }
+            }
+            reasoningBlockMap.set(idx, existingReasoning);
           }
 
           if (chunk.contentBlockDelta?.delta?.text) {
@@ -1087,8 +1220,10 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
               .replace(/<\/?(?:t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?)?$/i, '');
             if (visibleSoFar.length > emittedVisibleLen) {
               const newDelta = visibleSoFar.slice(emittedVisibleLen);
+              const prefix = emittedVisibleLen === 0 && streamedAnyDelta ? '\n\n' : '';
               emittedVisibleLen = visibleSoFar.length;
-              onChunk({ event: 'delta', data: { text: newDelta } });
+              streamedAnyDelta = true;
+              onChunk({ event: 'delta', data: { text: prefix + newDelta } });
             }
           }
 
@@ -1201,8 +1336,10 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
         .replace(/<(?:thinking|think)>[\s\S]*$/i, '');
       if (fullVisibleTurnText.length > emittedVisibleLen) {
         const trailingDelta = fullVisibleTurnText.slice(emittedVisibleLen);
+        const prefix = emittedVisibleLen === 0 && streamedAnyDelta ? '\n\n' : '';
         emittedVisibleLen = fullVisibleTurnText.length;
-        onChunk({ event: 'delta', data: { text: trailingDelta } });
+        streamedAnyDelta = true;
+        onChunk({ event: 'delta', data: { text: prefix + trailingDelta } });
       }
 
       const cleanedTurnText = sanitizeBedrockResponse(turnRawText);
@@ -1222,9 +1359,32 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
         }
 
         const assistantContent: ContentBlock[] = [];
+        // Preserve signed or redacted reasoningContent blocks in index order for multi-turn tool continuity
+        const sortedReasoningIndices = Array.from(reasoningBlockMap.keys()).sort((a, b) => a - b);
+        for (const rIdx of sortedReasoningIndices) {
+          const rec = reasoningBlockMap.get(rIdx);
+          if (!rec) continue;
+          if (rec.redactedContent) {
+            assistantContent.push({
+              reasoningContent: {
+                redactedContent: rec.redactedContent,
+              },
+            });
+          } else if (rec.signature && rec.text) {
+            assistantContent.push({
+              reasoningContent: {
+                reasoningText: {
+                  text: rec.text,
+                  signature: rec.signature,
+                },
+              },
+            });
+          }
+        }
+
         if (cleanedTurnText) {
           assistantContent.push({ text: cleanedTurnText });
-          accumulatedFinalText += (accumulatedFinalText ? '\n\n' : '') + cleanedTurnText;
+          fallbackIntermediateText += (fallbackIntermediateText ? '\n\n' : '') + cleanedTurnText;
         }
 
         const preparedTools = pendingTools.map((t) => {
@@ -1319,13 +1479,17 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
           })
         )) as unknown as ContentBlock[];
 
-        messages.push({ role: 'user', content: toolResultBlocks });
+        const userTurnContent: ContentBlock[] = [...toolResultBlocks];
+        // On the final tool-execution round, instruct the model to synthesize its final answer
+        // on the next iteration instead of requesting further tools.
+        if (iteration === MAX_TOOL_ITERATIONS - 2) {
+          userTurnContent.push({ text: TOOL_BUDGET_REACHED_NUDGE });
+        }
+
+        messages.push({ role: 'user', content: userTurnContent });
         // Continue next iteration of tool loop
       } else if (stopReason === 'end_turn' || stopReason === 'stop_sequence') {
-        if (cleanedTurnText) {
-          accumulatedFinalText += (accumulatedFinalText ? '\n\n' : '') + cleanedTurnText;
-        }
-        const finalText = sanitizeBedrockResponse(accumulatedFinalText);
+        const finalText = sanitizeBedrockResponse(cleanedTurnText || fallbackIntermediateText);
         if (!finalText) {
           throw new MalformedAiResponseError('AI provider returned an empty response');
         }

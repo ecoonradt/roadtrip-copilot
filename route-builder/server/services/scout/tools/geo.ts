@@ -39,6 +39,7 @@ export function createTurnGroundingCache(waypoints?: ScoutWaypointSummary[]): Tu
         .filter((id): id is string => typeof id === 'string' && id.trim().length > 0 && isValidGooglePlaceId(id))
         .map((id) => id.trim())
     ),
+    proposedSuggestions: [],
   };
 }
 

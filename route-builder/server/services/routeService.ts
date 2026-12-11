@@ -189,12 +189,33 @@ export class RouteService {
         leg.steps && leg.steps.length > 0
           ? leg.steps.reduce((acc, step) => acc + adjustStepDuration(step, effectiveCalibration), 0)
           : Math.round(leg.duration * effectiveCalibration);
+      const refSet = new Set<string>();
+      if (typeof leg.summary === 'string' && leg.summary.trim().length > 0) {
+        for (const part of leg.summary.split(',')) {
+          const trimmed = part.trim();
+          if (trimmed) refSet.add(trimmed);
+        }
+      }
+      if (leg.steps) {
+        for (const step of leg.steps) {
+          if (typeof step.ref === 'string' && step.ref.trim().length > 0) {
+            for (const part of step.ref.split(';')) {
+              const trimmed = part.trim();
+              if (trimmed) refSet.add(trimmed);
+            }
+          }
+          if (typeof step.name === 'string' && step.name.trim().length > 0) {
+            refSet.add(step.name.trim());
+          }
+        }
+      }
       return {
         distanceMeters: distMeters,
         distanceMiles: Number((distMeters / 1609.344).toFixed(2)),
         durationSeconds: durSec,
         durationMinutes: Number((durSec / 60).toFixed(1)),
         summary: leg.summary,
+        ...(refSet.size > 0 ? { highwayRefs: Array.from(refSet) } : {}),
       };
     });
 

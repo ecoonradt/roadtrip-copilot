@@ -306,7 +306,7 @@ describe('Bedrock generate and stream', () => {
           outputTokens: 45,
         });
         const streamCmd = mockSend.mock.calls[0][0] as ConverseStreamCommand;
-        expect(streamCmd.input.inferenceConfig).toEqual({ maxTokens: 4096 });
+        expect(streamCmd.input.inferenceConfig).toEqual({ maxTokens: 8192 });
         expect(streamCmd.input.inferenceConfig?.temperature).toBeUndefined();
       });
 
@@ -530,7 +530,7 @@ describe('Bedrock generate and stream', () => {
         expect(result.text).toBe('Recovered from search error. Continuing with route audit.');
       });
 
-      it('MAX_TOOL_ITERATIONS = 5 loop cap: throws explicit error after 5 iterations', async () => {
+      it('MAX_TOOL_ITERATIONS = 10 loop cap: injects wrap-up nudge after round 9 and throws if model still loops on round 10', async () => {
         const loopingToolStream: ConverseStreamOutput[] = [
           {
             contentBlockStart: {
@@ -567,9 +567,200 @@ describe('Bedrock generate and stream', () => {
             mockDispatcher,
             () => {}
           )
-        ).rejects.toThrow('Route Scout exceeded maximum tool iterations (5)');
+        ).rejects.toThrow('Route Scout exceeded maximum tool iterations (10)');
 
-        expect(mockSend).toHaveBeenCalledTimes(5);
+        expect(mockSend).toHaveBeenCalledTimes(10);
+        // Verify the 10th call received the wrap-up synthesis nudge on its last user turn
+        const finalCmd = mockSend.mock.calls[9][0] as ConverseStreamCommand;
+        const lastMsg = finalCmd.input.messages?.[finalCmd.input.messages.length - 1];
+        expect(lastMsg?.role).toBe('user');
+        const nudgeBlock = lastMsg?.content?.find((b) => typeof b.text === 'string' && b.text.includes('tool call budget'));
+        expect(nudgeBlock).toBeDefined();
+      });
+
+      it('gracefully synthesizes final response on iteration 10 when model obeys the tool-budget nudge', async () => {
+        let callCount = 0;
+        const mockSend = vi.fn().mockImplementation(async () => {
+          callCount += 1;
+          if (callCount < MAX_TOOL_ITERATIONS) {
+            return {
+              stream: createAsyncStream([
+                {
+                  contentBlockStart: {
+                    contentBlockIndex: 0,
+                    start: { toolUse: { toolUseId: `call_${callCount}`, name: 'search_web' } },
+                  },
+                },
+                {
+                  contentBlockDelta: {
+                    contentBlockIndex: 0,
+                    delta: { toolUse: { input: '{"query":"I-90 scenic stops"}' } },
+                  },
+                },
+                { messageStop: { stopReason: 'tool_use' } },
+              ]),
+            };
+          }
+          return {
+            stream: createAsyncStream([
+              {
+                contentBlockDelta: {
+                  contentBlockIndex: 0,
+                  delta: { text: 'Here are the verified I-90 winter stops based on our research.' },
+                },
+              },
+              { messageStop: { stopReason: 'end_turn' } },
+            ]),
+          };
+        });
+
+        const adapter = new AwsBedrockHarnessAdapter({
+          client: { send: mockSend } as unknown as BedrockRuntimeClient,
+          availableModels: TEST_MOCK_MODELS,
+        });
+
+        const result = await adapter.generateStreamWithTools(
+          'Suggest winter stops',
+          sampleTools,
+          vi.fn().mockResolvedValue({ results: [] }),
+          () => {}
+        );
+
+        expect(mockSend).toHaveBeenCalledTimes(MAX_TOOL_ITERATIONS);
+        expect(result.text).toBe('Here are the verified I-90 winter stops based on our research.');
+      });
+
+      it('passes native system prompt, multi-turn messages, Nova 2 Lite low reasoningConfig, and keeps tool_use narration out of final reply', async () => {
+        const capturedCommands: ConverseStreamCommand[] = [];
+        let callIdx = 0;
+        const mockSend = vi.fn().mockImplementation(async (cmd: ConverseStreamCommand) => {
+          capturedCommands.push(cmd);
+          callIdx += 1;
+          if (callIdx === 1) {
+            return {
+              stream: createAsyncStream([
+                {
+                  contentBlockDelta: {
+                    contentBlockIndex: 0,
+                    delta: { reasoningContent: { text: '[REDACTED]' } },
+                  },
+                },
+                {
+                  contentBlockDelta: {
+                    contentBlockIndex: 1,
+                    delta: { text: 'Let me check verified options along I-90.' },
+                  },
+                },
+                {
+                  contentBlockStart: {
+                    contentBlockIndex: 2,
+                    start: { toolUse: { toolUseId: 'call_verify', name: 'search_web' } },
+                  },
+                },
+                {
+                  contentBlockDelta: {
+                    contentBlockIndex: 2,
+                    delta: { toolUse: { input: '{"query":"I-90 scenic overlooks"}' } },
+                  },
+                },
+                { messageStop: { stopReason: 'tool_use' } },
+              ]),
+            };
+          }
+          return {
+            stream: createAsyncStream([
+              {
+                contentBlockDelta: {
+                  contentBlockIndex: 0,
+                  delta: { text: 'Here are two verified winter stops along I-90.' },
+                },
+              },
+              { messageStop: { stopReason: 'end_turn' } },
+            ]),
+          };
+        });
+
+        const adapter = new AwsBedrockHarnessAdapter({
+          client: { send: mockSend } as unknown as BedrockRuntimeClient,
+          availableModels: TEST_MOCK_MODELS,
+        });
+
+        const emittedEvents: ScoutStreamEvent[] = [];
+        const result = await adapter.generateStreamWithTools(
+          'Fallback combined prompt',
+          [
+            ...sampleTools,
+            {
+              name: 'propose_waypoint_actions',
+              description: 'Propose cards',
+              inputSchema: { type: 'object', properties: { actions: { type: 'array' } }, required: ['actions'] },
+            },
+          ],
+          vi.fn().mockResolvedValue({ results: [{ title: 'Mohawk Valley' }] }),
+          (evt) => emittedEvents.push(evt),
+          {
+            modelId: 'us.amazon.nova-2-lite-v1:0',
+            systemPrompt: 'MISSION & ROLE:\nYou are Route Scout.',
+            messages: [
+              { role: 'assistant', content: 'Welcome!' },
+              { role: 'user', content: 'Suggest scenic winter stops.' },
+            ],
+          }
+        );
+
+        // 1. Native Bedrock system prompt includes domain instructions + tool execution protocol
+        expect(capturedCommands[0].input.system?.[0]?.text).toContain('MISSION & ROLE:');
+        expect(capturedCommands[0].input.system?.[0]?.text).toContain('TOOL EXECUTION PROTOCOL:');
+        expect(capturedCommands[0].input.system?.[0]?.text).toContain('propose_waypoint_actions');
+
+        // 2. Multi-turn messages start with a user turn (prepended before leading assistant turn)
+        expect(capturedCommands[0].input.messages?.[0]?.role).toBe('user');
+        expect(capturedCommands[0].input.messages?.[1]?.role).toBe('assistant');
+        expect(capturedCommands[0].input.messages?.[2]?.role).toBe('user');
+
+        // 3. Nova 2 Lite enables low reasoningConfig automatically
+        expect(capturedCommands[0].input.additionalModelRequestFields).toEqual({
+          reasoningConfig: { type: 'enabled', maxReasoningEffort: 'low' },
+        });
+
+        // 4. Unsigned [REDACTED] reasoning block is NOT echoed back in multi-turn assistantContent
+        const secondCallAssistantMsg = capturedCommands[1].input.messages?.find(
+          (m) => m.role === 'assistant' && m.content?.some((b) => 'toolUse' in b)
+        );
+        expect(secondCallAssistantMsg?.content?.some((b) => 'reasoningContent' in b)).toBe(false);
+
+        // 5. Streamed deltas separate turns with paragraph break instead of gluing sentences together
+        const streamedText = emittedEvents
+          .filter((e) => e.event === 'delta')
+          .map((e) => e.data.text)
+          .join('');
+        expect(streamedText).toBe(
+          'Let me check verified options along I-90.\n\nHere are two verified winter stops along I-90.'
+        );
+
+        // 6. Final returned reply contains ONLY the end_turn answer, not the intermediate tool_use narration
+        expect(result.text).toBe('Here are two verified winter stops along I-90.');
+      });
+
+      it('does not send Nova reasoningConfig for non-Nova models like Kimi K3', async () => {
+        const mockSend = vi.fn().mockResolvedValue({
+          stream: createAsyncStream([
+            { contentBlockDelta: { contentBlockIndex: 0, delta: { text: 'Kimi reply' } } },
+            { messageStop: { stopReason: 'end_turn' } },
+          ]),
+        });
+
+        const adapter = new AwsBedrockHarnessAdapter({
+          client: { send: mockSend } as unknown as BedrockRuntimeClient,
+          availableModels: TEST_MOCK_MODELS,
+        });
+
+        await adapter.generateStreamWithTools('Prompt', [], vi.fn(), () => {}, {
+          modelId: 'us.moonshotai.kimi-k3',
+        });
+
+        const cmd = mockSend.mock.calls[0][0] as ConverseStreamCommand;
+        expect(cmd.input.additionalModelRequestFields).toBeUndefined();
       });
 
       it('AbortSignal mid-stream cancellation: rejects immediately with "Request aborted"', async () => {

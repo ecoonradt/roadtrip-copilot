@@ -30,9 +30,82 @@ interface RawOsrmNearestResponse {
   }>;
 }
 
+export const ACTIVE_ROUTE_SNAP_MAX_METERS = 5_000;
+
+export interface PolylineProjection {
+  lat: number;
+  lng: number;
+  distanceMeters: number;
+}
+
+/**
+ * Projects a candidate coordinate onto the closest point along a GeoJSON LineString
+ * of `[lon, lat]` coordinates using local equirectangular scaling.
+ */
+export function projectPointOntoPolyline(
+  lat: number,
+  lng: number,
+  coordinates: ReadonlyArray<[number, number]>
+): PolylineProjection | null {
+  if (!Array.isArray(coordinates) || coordinates.length === 0) return null;
+
+  const METERS_PER_DEG_LAT = 111_320;
+  const cosLat = Math.max(0.01, Math.cos((lat * Math.PI) / 180));
+  const metersPerDegLng = METERS_PER_DEG_LAT * cosLat;
+
+  let bestLat = coordinates[0][1];
+  let bestLng = coordinates[0][0];
+  let bestDistSq = Number.POSITIVE_INFINITY;
+
+  if (coordinates.length === 1) {
+    const dy = (bestLat - lat) * METERS_PER_DEG_LAT;
+    const dx = (bestLng - lng) * metersPerDegLng;
+    return {
+      lat: Number(bestLat.toFixed(6)),
+      lng: Number(bestLng.toFixed(6)),
+      distanceMeters: Math.round(Math.hypot(dx, dy)),
+    };
+  }
+
+  for (let i = 0; i < coordinates.length - 1; i++) {
+    const [axLng, ayLat] = coordinates[i];
+    const [bxLng, byLat] = coordinates[i + 1];
+
+    const ax = (axLng - lng) * metersPerDegLng;
+    const ay = (ayLat - lat) * METERS_PER_DEG_LAT;
+    const bx = (bxLng - lng) * metersPerDegLng;
+    const by = (byLat - lat) * METERS_PER_DEG_LAT;
+
+    const abx = bx - ax;
+    const aby = by - ay;
+    const abLenSq = abx * abx + aby * aby;
+
+    let t = 0;
+    if (abLenSq > 0) {
+      t = Math.max(0, Math.min(1, -(ax * abx + ay * aby) / abLenSq));
+    }
+
+    const px = ax + t * abx;
+    const py = ay + t * aby;
+    const distSq = px * px + py * py;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestLng = axLng + t * (bxLng - axLng);
+      bestLat = ayLat + t * (byLat - ayLat);
+    }
+  }
+
+  return {
+    lat: Number(bestLat.toFixed(6)),
+    lng: Number(bestLng.toFixed(6)),
+    distanceMeters: Math.round(Math.sqrt(bestDistSq)),
+  };
+}
+
 export interface SnapToHighwayCorridorDeps {
   osrmNearestBaseUrl: string;
   fetchJsonWithTimeout: FetchJsonWithTimeoutFn;
+  routeService?: RouteService;
 }
 
 export interface SnapToHighwayCorridorResult {
@@ -42,6 +115,8 @@ export interface SnapToHighwayCorridorResult {
   distance_from_input_meters: number;
   distance_from_input_miles: number;
   road_name_matched?: boolean;
+  snapped_on_active_route?: boolean;
+  guidance?: string;
   candidates: Array<{
     lat: number;
     lng: number;
@@ -51,8 +126,9 @@ export interface SnapToHighwayCorridorResult {
 }
 
 /**
- * Snaps coordinates to the nearest active highway centerline using OSRM to ensure
- * drive-by waypoints and scenic triggers do not depart the highway onto service roads or residential streets.
+ * Snaps coordinates to the nearest active highway centerline using OSRM (and projects onto the
+ * active trip's OSRM route corridor when near the corridor) so drive-by waypoints and scenic
+ * triggers do not depart the highway onto service roads or residential streets.
  */
 export async function snapToHighwayCorridorTool(
   args: Record<string, unknown>,
@@ -101,6 +177,82 @@ export async function snapToHighwayCorridorTool(
     }
   }
 
+  const candidates = data.waypoints.map((wp) => ({
+    lat: Number(wp.location[1].toFixed(6)),
+    lng: Number(wp.location[0].toFixed(6)),
+    road_name: wp.name || '',
+    distance_meters: Math.round(wp.distance ?? 0),
+  }));
+
+  // When OSRM /nearest did not explicitly match `road_name` (for example, OSM tollway/interstate
+  // ways whose `name` omits `ref` like "Governor Thomas E. Dewey Thruway" for I-90, or inputs
+  // slightly off the highway inside a town), project directly onto the active trip's OSRM route
+  // corridor if the point is within 5 km and the route corridor matches the requested highway.
+  const waypoints = context.tripContext?.waypoints;
+  if (
+    deps.routeService &&
+    Array.isArray(waypoints) &&
+    waypoints.length >= 2 &&
+    (!roadName || road_name_matched === false)
+  ) {
+    const validWaypoints = waypoints.filter(
+      (w) =>
+        typeof w.lat === 'number' &&
+        Number.isFinite(w.lat) &&
+        typeof w.lng === 'number' &&
+        Number.isFinite(w.lng)
+    );
+    if (validWaypoints.length >= 2) {
+      // Preserve literal semicolon in OSRM coordinate path (Rule 5)
+      const routeCoords = validWaypoints
+        .map((w) => `${Number(w.lng.toFixed(6))},${Number(w.lat.toFixed(6))}`)
+        .join(';');
+      const activeRoute = await deps.routeService.getRoute(
+        routeCoords,
+        undefined,
+        context.abortSignal
+      );
+      const projection = projectPointOntoPolyline(
+        args.lat,
+        args.lng,
+        activeRoute.geometry?.coordinates ?? []
+      );
+      if (projection && projection.distanceMeters <= ACTIVE_ROUTE_SNAP_MAX_METERS) {
+        const corridorLabels: string[] = [];
+        for (const leg of activeRoute.legs ?? []) {
+          if (Array.isArray(leg.highwayRefs)) {
+            corridorLabels.push(...leg.highwayRefs);
+          }
+          if (typeof leg.summary === 'string' && leg.summary.trim().length > 0) {
+            corridorLabels.push(leg.summary.trim());
+          }
+        }
+        const matchedCorridorLabel = roadName
+          ? corridorLabels.find((lbl) => matchesHighwayRoadName(lbl, roadName))
+          : corridorLabels[0];
+
+        if (!roadName || matchedCorridorLabel) {
+          return {
+            snapped_lat: projection.lat,
+            snapped_lng: projection.lng,
+            snapped_road_name:
+              matchedCorridorLabel ||
+              selected.name ||
+              roadName ||
+              'Active Route Corridor',
+            distance_from_input_meters: projection.distanceMeters,
+            distance_from_input_miles: Number((projection.distanceMeters / 1609.344).toFixed(3)),
+            ...(roadName ? { road_name_matched: true } : {}),
+            snapped_on_active_route: true,
+            guidance:
+              'Snapped directly onto the active trip route centerline. Use these coordinates as-is without retrying.',
+            candidates,
+          };
+        }
+      }
+    }
+  }
+
   return {
     snapped_lat: Number(selected.location[1].toFixed(6)),
     snapped_lng: Number(selected.location[0].toFixed(6)),
@@ -108,12 +260,14 @@ export async function snapToHighwayCorridorTool(
     distance_from_input_meters: Math.round(selected.distance ?? 0),
     distance_from_input_miles: Number(((selected.distance ?? 0) / 1609.344).toFixed(3)),
     road_name_matched,
-    candidates: data.waypoints.map((wp) => ({
-      lat: Number(wp.location[1].toFixed(6)),
-      lng: Number(wp.location[0].toFixed(6)),
-      road_name: wp.name || '',
-      distance_meters: Math.round(wp.distance ?? 0),
-    })),
+    snapped_on_active_route: false,
+    ...(road_name_matched === false
+      ? {
+          guidance:
+            'Closest road segment returned; OSRM nearest road names omit highway route numbers on some tollways and interstates. Use these coordinates or a listed candidate rather than retrying repeatedly.',
+        }
+      : {}),
+    candidates,
   };
 }
 

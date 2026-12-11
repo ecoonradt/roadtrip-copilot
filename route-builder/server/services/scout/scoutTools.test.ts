@@ -118,8 +118,8 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
   });
 
   describe('1. SCOUT_TOOL_DECLARATIONS & cleanPlaceName', () => {
-    it('exports all 7 canonical Route Scout tool declarations with valid JSON schemas', () => {
-      expect(SCOUT_TOOL_DECLARATIONS).toHaveLength(7);
+    it('exports all 8 canonical Route Scout tool declarations with valid JSON schemas', () => {
+      expect(SCOUT_TOOL_DECLARATIONS).toHaveLength(8);
 
       const expectedToolNames = [
         'search_web',
@@ -129,6 +129,7 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
         'calculate_detour_impact',
         'simulate_schedule_cascade',
         'audit_corridor_waypoints',
+        'propose_waypoint_actions',
       ];
 
       const declaredNames = SCOUT_TOOL_DECLARATIONS.map((t) => t.name);
@@ -164,6 +165,9 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
 
       const audit = SCOUT_TOOL_DECLARATIONS.find((t) => t.name === 'audit_corridor_waypoints');
       expect((audit?.inputSchema.properties as Record<string, unknown>)?.day_number).toBeDefined();
+
+      const propose = SCOUT_TOOL_DECLARATIONS.find((t) => t.name === 'propose_waypoint_actions');
+      expect(propose?.inputSchema.required).toEqual(['actions']);
     });
 
     it('cleanPlaceName strips parenthetical qualifiers and slash prefixes', () => {
@@ -621,6 +625,110 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
       expect(physicalDinerSug.address).toBe('931 W Route 66, Flagstaff, AZ 86001');
       expect(physicalDinerSug.lat).toBe(35.1955);
       expect(physicalDinerSug.lng).toBe(-111.6625);
+    });
 
+    it('propose_waypoint_actions validates, hydrates, deduplicates, and reports rejected entries', async () => {
+      const groundingCache = createTurnGroundingCache(sampleTripContext.waypoints);
+      groundingCache.resolvedPlaces.push({
+        query: 'Mohawk Valley Welcome Center',
+        place_name: 'Mohawk Valley Welcome Center',
+        display_name: 'Mohawk Valley Welcome Center',
+        address: 'I-90 Exit 28, Fultonville, NY 12072',
+        lat: 42.9445,
+        lng: -74.3652,
+        google_place_id: 'ChIJ2wW_a80KK4cR24D7xO_z5Y4',
+      });
+      groundingCache.knownPlaceIds.add('ChIJ2wW_a80KK4cR24D7xO_z5Y4');
+
+      const toolLib = new ScoutToolLibrary();
+      const context: ScoutToolExecutionContext = {
+        tripContext: sampleTripContext,
+        groundingCache,
+      };
+
+      const res = (await toolLib.executeTool(
+        'propose_waypoint_actions',
+        {
+          actions: [
+            {
+              action: 'add_waypoint',
+              name: 'Mohawk Valley Welcome Center',
+              type: 'scenic_pull_off',
+              lat: 42.944,
+              lng: -74.365,
+              dwell_minutes: 15,
+              reason: 'Scenic winter pull-off right off I-90.',
+              notification: {
+                title: 'Mohawk Valley Center',
+                message: 'Approaching Mohawk Valley Welcome Center off I-90.',
+                speech: 'Approaching Mohawk Valley Welcome Center ahead on Interstate ninety.',
+              },
+            },
+            {
+              action: 'add_waypoint',
+              name: 'Missing Coords Stop',
+              type: 'scenic_drive_by',
+              dwell_minutes: 0,
+              reason: 'Missing coordinates should be rejected with guidance.',
+            },
+            {
+              action: 'delete_waypoint',
+              targetWaypointId: 'nonexistent_wp_id',
+              reason: 'Unknown ID should be rejected.',
+            },
+          ],
+        },
+        context
+      )) as {
+        accepted_count: number;
+        total_proposed: number;
+        accepted: Array<{ name: string; google_place_id?: string }>;
+        rejected: Array<{ index: number; reason: string }>;
+      };
+
+      expect(res.accepted_count).toBe(1);
+      expect(res.total_proposed).toBe(1);
+      expect(res.accepted[0].google_place_id).toBe('ChIJ2wW_a80KK4cR24D7xO_z5Y4');
+      expect(res.rejected).toHaveLength(2);
+      expect(res.rejected[0].index).toBe(1);
+      expect(res.rejected[1].index).toBe(2);
+      expect(groundingCache.proposedSuggestions).toHaveLength(1);
+      expect(groundingCache.proposedSuggestions[0].address).toBe('I-90 Exit 28, Fultonville, NY 12072');
+
+      // Calling again with duplicate stop does not duplicate cards
+      await toolLib.executeTool(
+        'propose_waypoint_actions',
+        {
+          actions: [
+            {
+              action: 'add_waypoint',
+              name: 'Mohawk Valley Welcome Center',
+              type: 'scenic_pull_off',
+              lat: 42.9445,
+              lng: -74.3652,
+              dwell_minutes: 15,
+              reason: 'Duplicate entry.',
+            },
+          ],
+        },
+        context
+      );
+      expect(groundingCache.proposedSuggestions).toHaveLength(1);
+
+      // Empty actions throws explicitly
+      await expect(
+        toolLib.executeTool('propose_waypoint_actions', { actions: [] }, context)
+      ).rejects.toThrow('propose_waypoint_actions requires a non-empty "actions" array');
+
+      // Human-friendly activity labels
+      expect(formatBedrockToolLabel('propose_waypoint_actions', { actions: [{}] }, false)).toBe(
+        'Preparing waypoint suggestion cards...'
+      );
+      expect(formatBedrockToolLabel('propose_waypoint_actions', { actions: [{}] }, true)).toBe(
+        'Prepared 1 waypoint suggestion card'
+      );
+      expect(formatBedrockToolLabel('propose_waypoint_actions', { actions: [{}, {}] }, true)).toBe(
+        'Prepared 2 waypoint suggestion cards'
+      );
     });
 });

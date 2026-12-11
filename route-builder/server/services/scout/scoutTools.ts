@@ -40,12 +40,18 @@ import {
   type AuditCorridorWaypointsResult,
 } from './tools/corridorTools.js';
 
+import {
+  proposeWaypointActionsTool,
+  type ProposeWaypointActionsResult,
+} from './tools/suggestionTools.js';
+
 // Re-export all symbols from submodules for 100% backward compatibility
 export * from './tools/types.js';
 export * from './tools/urlSafety.js';
 export * from './tools/geo.js';
 export * from './tools/scheduleSimulator.js';
 export * from './tools/corridorTools.js';
+export * from './tools/suggestionTools.js';
 
 function raceWithAbort<T>(promise: Promise<T>, abortSignal?: AbortSignal): Promise<T> {
   if (!abortSignal) return promise;
@@ -451,6 +457,9 @@ export class ScoutToolLibrary {
       case 'audit_corridor_waypoints':
         result = await this.auditCorridorWaypoints(args, context);
         break;
+      case 'propose_waypoint_actions':
+        result = this.proposeWaypointActions(args, context);
+        break;
       default:
         throw new Error(`Unsupported Route Scout tool: "${name}"`);
     }
@@ -674,15 +683,17 @@ export class ScoutToolLibrary {
   }
 
   /**
-   * Tool 4: snap_to_highway_corridor via OSRM nearest.
+   * Tool 4: snap_to_highway_corridor via OSRM nearest + active route corridor projection.
    */
   public async snapToHighwayCorridor(
     args: Record<string, unknown>,
     context: ScoutToolExecutionContext
   ): Promise<SnapToHighwayCorridorResult> {
     const osrmNearestBaseUrl = this.options.osrmNearestBaseUrl ?? OSRM_NEAREST_BASE_URL;
+    const routeService = this.options.routeService ?? defaultRouteService;
     return snapToHighwayCorridorTool(args, context, {
       osrmNearestBaseUrl,
+      routeService,
       fetchJsonWithTimeout: <T>(
         url: string,
         init: RequestInit,
@@ -733,6 +744,16 @@ export class ScoutToolLibrary {
         customTimeoutMs?: number
       ) => this.fetchJsonWithTimeout<T>(url, init, upstreamLabel, abortSignal, customTimeoutMs),
     });
+  }
+
+  /**
+   * Tool 8: propose_waypoint_actions structured suggestion submission with validation and hydration.
+   */
+  public proposeWaypointActions(
+    args: Record<string, unknown>,
+    context: ScoutToolExecutionContext
+  ): ProposeWaypointActionsResult {
+    return proposeWaypointActionsTool(args, context);
   }
 }
 

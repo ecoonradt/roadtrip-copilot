@@ -5,6 +5,7 @@ import type {
   DayTitleContext,
   DayTitleResult,
   AiModelOption,
+  AiConversationMessage,
   ToolDeclaration,
   GenerateOptions,
   GenerateStreamWithToolsResult,
@@ -99,6 +100,8 @@ export interface GenerationOptions {
   abortSignal?: AbortSignal;
   preferredEngine?: string;
   onUsage?: (event: AiUsageEvent) => void | Promise<void>;
+  systemPrompt?: string;
+  messages?: AiConversationMessage[];
 }
 
 export class AiService {

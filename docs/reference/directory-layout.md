@@ -98,7 +98,7 @@ roadtrip-copilot/
 │   │   │   ├── ai/            # Provider-neutral AI abstraction & alert copywriting (aiService, aiRegistry, promptBuilder, schemaParser)
 │   │   │   │   └── bedrock/   # Amazon Bedrock provider implementation (bedrockService, bedrockPricing, bedrockPricingCache)
 │   │   │   └── scout/         # Route Scout conversational co-pilot (scoutService, placeId, scoutTools)
-│   │   │       └── tools/     # Grounding & web discovery tool modules (corridorTools, geo, scheduleSimulator, urlSafety, types)
+│   │   │       └── tools/     # Grounding, suggestion & web discovery tool modules (corridorTools, geo, scheduleSimulator, suggestionTools, urlSafety, types)
 │   │   └── types/             # Strict TypeScript interfaces (index, auth, routing, ai, scout, spend — 0 any types)
 │   ├── src/                   # React frontend
 │   │   ├── App.tsx            # Main application layout, auth gate & state coordinator

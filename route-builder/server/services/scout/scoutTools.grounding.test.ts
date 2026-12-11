@@ -163,7 +163,7 @@ describe('Route Scout corridor, detour, and schedule grounding', () => {
         expect(result.snapped_lng).toBe(-111.7667);
       });
 
-      it('falls back to closest candidate with road_name_matched: false when unmatched', async () => {
+      it('falls back to closest candidate with road_name_matched: false and guidance when unmatched', async () => {
         const mockFetch: typeof fetch = vi.fn(async () => {
           return new Response(
             JSON.stringify({
@@ -180,7 +180,25 @@ describe('Route Scout corridor, detour, and schedule grounding', () => {
           );
         });
 
-        const toolLib = new ScoutToolLibrary({ fetchImpl: mockFetch });
+        const mockRouteService = {
+          getRoute: vi.fn(async () => ({
+            geometry: {
+              type: 'LineString' as const,
+              coordinates: [
+                [-112.074, 33.4484],
+                [-111.7667, 34.8005],
+                [-111.6513, 35.1983],
+              ] as [number, number][],
+            },
+            distanceMeters: 200_000,
+            distanceMiles: 124.3,
+            durationSeconds: 7200,
+            durationMinutes: 120,
+            legs: [{ distanceMeters: 200_000, distanceMiles: 124.3, durationSeconds: 7200, durationMinutes: 120, summary: 'AZ-179', highwayRefs: ['AZ 179', 'I-17'] }],
+          })),
+        } as unknown as RouteService;
+
+        const toolLib = new ScoutToolLibrary({ fetchImpl: mockFetch, routeService: mockRouteService });
         const context: ScoutToolExecutionContext = { tripContext: sampleTripContext };
 
         const result = await toolLib.snapToHighwayCorridor(
@@ -189,7 +207,107 @@ describe('Route Scout corridor, detour, and schedule grounding', () => {
         );
 
         expect(result.road_name_matched).toBe(false);
+        expect(result.snapped_on_active_route).toBe(false);
         expect(result.snapped_road_name).toBe('AZ-179');
+        expect(result.guidance).toContain('not retrying repeatedly'.replace('not ', 'rather than '));
+      });
+
+      it('snaps directly onto active route polyline when OSRM nearest omits highway ref (e.g. NY Thruway / I-90)', async () => {
+        const mockFetch: typeof fetch = vi.fn(async () => {
+          return new Response(
+            JSON.stringify({
+              code: 'Ok',
+              waypoints: [
+                {
+                  name: 'East Main Street',
+                  location: [-74.855, 43.044],
+                  distance: 15,
+                },
+                {
+                  name: 'Governor Thomas E. Dewey Thruway',
+                  location: [-74.856, 43.038],
+                  distance: 420,
+                },
+              ],
+            }),
+            { status: 200, headers: new Headers({ 'content-type': 'application/json' }) }
+          );
+        });
+
+        const mockRouteService = {
+          getRoute: vi.fn(async () => ({
+            geometry: {
+              type: 'LineString' as const,
+              coordinates: [
+                [-73.79, 42.74],
+                [-74.85, 43.037],
+                [-74.87, 43.037],
+                [-76.43, 42.94],
+              ] as [number, number][],
+            },
+            distanceMeters: 230_000,
+            distanceMiles: 142.9,
+            durationSeconds: 7800,
+            durationMinutes: 130,
+            legs: [
+              {
+                distanceMeters: 230_000,
+                distanceMiles: 142.9,
+                durationSeconds: 7800,
+                durationMinutes: 130,
+                summary: 'I 90, New York State Thruway',
+                highwayRefs: ['I 90', 'Governor Thomas E. Dewey Thruway'],
+              },
+            ],
+          })),
+        } as unknown as RouteService;
+
+        const i90Trip: ScoutTripContext = {
+          tripName: 'Watervliet to Skaneateles',
+          waypoints: [
+            { id: 'wp_start', name: 'Watervliet', type: 'origin', lat: 42.74, lng: -73.79 },
+            { id: 'wp_end', name: 'Skaneateles', type: 'destination', lat: 42.94, lng: -76.43 },
+          ],
+        };
+
+        const toolLib = new ScoutToolLibrary({ fetchImpl: mockFetch, routeService: mockRouteService });
+        const result = await toolLib.snapToHighwayCorridor(
+          { lat: 43.043, lng: -74.858, road_name: 'I-90' },
+          { tripContext: i90Trip }
+        );
+
+        expect(result.snapped_on_active_route).toBe(true);
+        expect(result.road_name_matched).toBe(true);
+        expect(result.snapped_road_name).toBe('I 90');
+        expect(result.snapped_lat).toBeCloseTo(43.037, 3);
+        expect(result.snapped_lng).toBeCloseTo(-74.858, 3);
+        expect(result.guidance).toContain('without retrying');
+      });
+
+      it('fails loudly when active-route projection OSRM route lookup fails (no silent fallback)', async () => {
+        const mockFetch: typeof fetch = vi.fn(async () => {
+          return new Response(
+            JSON.stringify({
+              code: 'Ok',
+              waypoints: [{ name: 'Local Street', location: [-74.855, 43.044], distance: 15 }],
+            }),
+            { status: 200, headers: new Headers({ 'content-type': 'application/json' }) }
+          );
+        });
+
+        const failingRouteService = {
+          getRoute: vi.fn(async () => {
+            throw new Error('OSRM routing failed with HTTP 503: Service Unavailable');
+          }),
+        } as unknown as RouteService;
+
+        const toolLib = new ScoutToolLibrary({ fetchImpl: mockFetch, routeService: failingRouteService });
+        await expect(
+          toolLib.snapToHighwayCorridor(
+            { lat: 43.043, lng: -74.858, road_name: 'I-90' },
+            { tripContext: sampleTripContext }
+          )
+        ).rejects.toThrow('OSRM routing failed with HTTP 503');
       });
 
       it('fails loudly when OSRM returns HTTP 500 or non-Ok status', async () => {

@@ -37,11 +37,18 @@ export interface ToolDeclaration {
   inputSchema: Record<string, unknown>;
 }
 
+export interface AiConversationMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface GenerateOptions {
   apiKey?: string;
   modelId?: string;
   abortSignal?: AbortSignal;
   onUsage?: (event: AiUsageEvent) => void | Promise<void>;
+  systemPrompt?: string;
+  messages?: AiConversationMessage[];
 }
 
 export interface GenerateStreamWithToolsResult {

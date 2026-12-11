@@ -2,10 +2,10 @@ import type dns from 'node:dns';
 import type { SSMClient } from '@aws-sdk/client-ssm';
 import type { RouteService } from '../../routeService.js';
 import type { ToolDeclaration } from '../../../types/ai.js';
-import type { ScoutScope, ScoutTripContext, ScoutWaypointSummary } from '../../../types/scout.js';
+import type { ScoutScope, ScoutSuggestion, ScoutTripContext, ScoutWaypointSummary } from '../../../types/scout.js';
 
 export type ScoutToolDeclaration = ToolDeclaration;
-export type { ScoutScope, ScoutTripContext, ScoutWaypointSummary };
+export type { ScoutScope, ScoutSuggestion, ScoutTripContext, ScoutWaypointSummary };
 
 export const DEFAULT_BRAVE_SEARCH_SSM_PARAM = '/roadtrip-copilot/brave-search-api-key';
 export const DEFAULT_GOOGLE_PLACES_SSM_PARAM = '/roadtrip-copilot/google-places-api-key';
@@ -40,6 +40,7 @@ export interface ResolvedPlaceRecord {
 export interface TurnGroundingCache {
   resolvedPlaces: ResolvedPlaceRecord[];
   knownPlaceIds: Set<string>;
+  proposedSuggestions: ScoutSuggestion[];
 }
 
 export interface ScoutToolExecutionContext {
@@ -270,6 +271,108 @@ export const SCOUT_TOOL_DECLARATIONS: ScoutToolDeclaration[] = [
           description: 'Optional day number to audit',
         },
       },
+    },
+  },
+  {
+    name: 'propose_waypoint_actions',
+    description:
+      'Submits structured waypoint suggestion cards (add_waypoint, update_waypoint, or delete_waypoint) so the driver can preview stops on the map and apply them with 1 click. Calling this tool does NOT modify the itinerary automatically; it prepares interactive approval cards for the driver.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        actions: {
+          type: 'array',
+          description: 'List of recommended waypoint actions to present as interactive 1-click approval cards.',
+          items: {
+            type: 'object',
+            properties: {
+              action: {
+                type: 'string',
+                enum: ['add_waypoint', 'update_waypoint', 'delete_waypoint'],
+                description: 'Action type',
+              },
+              targetWaypointId: {
+                type: 'string',
+                description: 'Required for update_waypoint and delete_waypoint: existing waypoint ID to modify or remove',
+              },
+              newId: {
+                type: 'string',
+                description: 'Optional lowercase snake_case replacement ID when renaming or repurposing a waypoint',
+              },
+              insertAfterWaypointId: {
+                type: 'string',
+                description: 'Optional existing waypoint ID after which to insert an added stop',
+              },
+              name: {
+                type: 'string',
+                description: 'Human-friendly stop display title',
+              },
+              place_name: {
+                type: 'string',
+                description: 'Clean establishment or landmark title for Google Maps navigation without parentheticals',
+              },
+              type: {
+                type: 'string',
+                enum: ['origin', 'destination', 'scenic_pull_off', 'scenic_drive_by', 'meal', 'fuel', 'lodging', 'stop'],
+                description: 'Waypoint category type',
+              },
+              lat: {
+                type: 'number',
+                description: 'Verified latitude (-90 to 90)',
+              },
+              lng: {
+                type: 'number',
+                description: 'Verified longitude (-180 to 180)',
+              },
+              dwell_minutes: {
+                type: 'number',
+                description: 'Planned dwell duration in minutes (0 for in-transit scenic_drive_by or final overnight lodging)',
+              },
+              trigger_radius_miles: {
+                type: 'number',
+                description: 'Heads-up proximity alert radius in miles (0.3 to 6.0, default 2.0)',
+              },
+              is_route_anchor: {
+                type: 'boolean',
+                description: 'True only for the first in-transit pass-through milestone forcing navigation onto a divergent scenic byway; false for physical stops',
+              },
+              address: {
+                type: 'string',
+                description: 'Verified street address for physical stops',
+              },
+              google_place_id: {
+                type: 'string',
+                description: 'Verified Google Place ID (ChIJ...) returned by resolve_and_standardize_place; never invent from memory',
+              },
+              reason: {
+                type: 'string',
+                description: 'Short explanation of why this stop or change is recommended',
+              },
+              notification: {
+                type: 'object',
+                description: 'In-car heads-up alert card and anticipatory future-tense spoken audio (include for add_waypoint/update_waypoint except silent generic "stop")',
+                properties: {
+                  title: {
+                    type: 'string',
+                    description: 'Short heads-up card title (<= 30 chars)',
+                  },
+                  message: {
+                    type: 'string',
+                    description: 'In-car heads-up text (<= 2 lines)',
+                  },
+                  speech: {
+                    type: 'string',
+                    description: 'Anticipatory future-tense spoken TTS prompt (15-25 words, e.g. "Approaching ... ahead")',
+                  },
+                },
+                required: ['title', 'message', 'speech'],
+              },
+            },
+            required: ['action', 'reason'],
+          },
+        },
+      },
+      required: ['actions'],
     },
   },
 ];

@@ -40,7 +40,7 @@ describe('Bedrock catalog, allowlist, and region', () => {
       it('verifies DEFAULT_BEDROCK_SCOUT_MODEL_ID and DEFAULT_BEDROCK_COPYWRITER_MODEL_ID match ADR-0010', () => {
         expect(DEFAULT_BEDROCK_SCOUT_MODEL_ID).toBe('us.moonshotai.kimi-k3');
         expect(DEFAULT_BEDROCK_COPYWRITER_MODEL_ID).toBe('us.amazon.nova-2-lite-v1:0');
-        expect(MAX_TOOL_ITERATIONS).toBe(5);
+        expect(MAX_TOOL_ITERATIONS).toBe(10);
       });
 
       it('getModelCatalog() returns empty models when availableModels is not populated (no static fallback)', () => {

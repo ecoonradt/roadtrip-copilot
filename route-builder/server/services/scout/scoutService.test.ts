@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildScoutDomainPrompt,
+  buildScoutDomainPromptParts,
   buildScoutPrompt,
   parseScoutResponse,
   getQuickPrompts,
@@ -882,6 +883,97 @@ I have framed this as a candidate update below to convert your focused Gallup fu
         expect.any(String),
         expect.objectContaining({ modelId: 'custom-scout-model-id' })
       );
+    });
+
+    it('buildScoutDomainPromptParts keeps systemPrompt domain-pure and normalizes alternating messages with trip context on final user turn', () => {
+      const parts = buildScoutDomainPromptParts({
+        scope: { type: 'day', dayNumber: 1, dayTitle: 'AWS Test' },
+        messages: [
+          { role: 'assistant', content: 'Hello driver!' },
+          { role: 'user', content: 'First note.' },
+          { role: 'user', content: 'Suggest scenic winter stops.' },
+        ],
+        tripContext: sampleTripContext,
+      });
+
+      expect(parts.systemPrompt).toContain('MISSION & ROLE:');
+      expect(parts.systemPrompt).toContain('FINAL RESPONSE CHECKLIST:');
+      expect(parts.systemPrompt).not.toContain('search_web');
+      expect(parts.messages).toHaveLength(3);
+      expect(parts.messages[0].role).toBe('user');
+      expect(parts.messages[1]).toEqual({ role: 'assistant', content: 'Hello driver!' });
+      expect(parts.messages[2].role).toBe('user');
+      expect(parts.messages[2].content).toContain('TRIP LEVEL CONTEXT:');
+      expect(parts.messages[2].content).toContain('First note.\n\nSuggest scenic winter stops.');
+    });
+
+    it('chatStream surfaces cards submitted via propose_waypoint_actions even without a json:suggestions block and deduplicates overlapping text cards', async () => {
+      const mockStreamAdapter: AiHarnessAdapter = {
+        id: 'mock-streaming',
+        name: 'Mock Streaming Adapter',
+        isAvailable: async () => true,
+        generate: async () => '',
+        validateModelId: async (m: string) => m,
+        getAvailableModels: async () => [],
+        getModelCatalog: () => ({
+          models: [],
+          defaultScoutModelId: 'mock-scout',
+          defaultCopywriterModelId: 'mock-copy',
+        }),
+        decorateScoutPrompt: (p: string) => p,
+        sanitizeResponse: (t: string) => t,
+        generateStreamWithTools: async (_prompt, _tools, dispatcher, _onChunk, options) => {
+          expect(options?.systemPrompt).toContain('MISSION & ROLE:');
+          expect(options?.messages?.length).toBeGreaterThan(0);
+
+          await dispatcher('propose_waypoint_actions', {
+            actions: [
+              {
+                action: 'add_waypoint',
+                name: 'Mohawk Valley Welcome Center',
+                place_name: 'Mohawk Valley Welcome Center',
+                type: 'scenic_pull_off',
+                lat: 42.9445,
+                lng: -74.3652,
+                dwell_minutes: 15,
+                reason: 'Quick winter break right on I-90.',
+                notification: {
+                  title: 'Mohawk Valley Center',
+                  message: 'Approaching Mohawk Valley Welcome Center ahead.',
+                  speech: 'Approaching Mohawk Valley Welcome Center ahead on Interstate ninety.',
+                },
+              },
+            ],
+          });
+
+          // Even if the model also repeats the same card in a json:suggestions fence, it deduplicates cleanly
+          return {
+            text: `Here is a verified winter stop right off I-90.\n\n\`\`\`json:suggestions\n[\n  {\n    "action": "add_waypoint",\n    "name": "Mohawk Valley Welcome Center",\n    "place_name": "Mohawk Valley Welcome Center",\n    "type": "scenic_pull_off",\n    "lat": 42.9445,\n    "lng": -74.3652,\n    "dwell_minutes": 15,\n    "reason": "Duplicate card in prose."\n  }\n]\n\`\`\``,
+            inputTokens: 100,
+            outputTokens: 60,
+          };
+        },
+      };
+
+      const scoutService = new ScoutService({
+        aiService: new AiService({ adapters: [mockStreamAdapter] }),
+      });
+
+      const events: Array<{ event: string }> = [];
+      const result = await scoutService.chatStream(
+        {
+          scope: { type: 'day', dayNumber: 1 },
+          messages: [{ role: 'user', content: 'Suggest winter stops' }],
+          tripContext: sampleTripContext,
+        },
+        (evt) => events.push(evt)
+      );
+
+      expect(result.suggestions).toHaveLength(1);
+      expect(result.suggestions[0].name).toBe('Mohawk Valley Welcome Center');
+      expect(result.suggestions[0].notification?.title).toBe('Mohawk Valley Center');
+      expect(result.reply).toBe('Here is a verified winter stop right off I-90.');
+      expect(events.some((e) => e.event === 'suggestions')).toBe(true);
     });
   });
 });
