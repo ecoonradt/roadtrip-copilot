@@ -291,7 +291,7 @@ describe('Bedrock catalog, allowlist, and region', () => {
         });
 
         const models = await adapter.getAvailableModels();
-        expect(models.map((m) => m.id)).toEqual(['global.vendor.test-model-v1:0', 'us.vendor.test-model-v1:0']);
+        expect(models.map((m) => m.id)).toEqual(['us.vendor.test-model-v1:0', 'global.vendor.test-model-v1:0']);
         // Dynamic alias prioritizes us.* over global.*
         expect(adapter.resolveCanonicalModelId('vendor.test-model-v1:0')).toBe('us.vendor.test-model-v1:0');
         expect(await adapter.validateModelId('vendor.test-model-v1:0', 'scout')).toBe('us.vendor.test-model-v1:0');
@@ -516,8 +516,8 @@ describe('Bedrock catalog, allowlist, and region', () => {
 
         const available = await adapter.getAvailableModels();
         expect(available.map((m) => m.id)).toEqual([
-          'global.moonshotai.kimi-k3',
           'us.amazon.nova-lite-v1:0',
+          'global.moonshotai.kimi-k3',
         ]);
 
         // Bare foundation ID resolves to the priced global.* profile instead of the unpriced us.* profile

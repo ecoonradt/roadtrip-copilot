@@ -21,6 +21,7 @@ import type { Waypoint, WaypointType } from '../types/routing';
 import type { WaypointContext, CopilotAlert, AiModelOption } from '../types/ai';
 import { generateCopilotAlert } from '../services/api';
 import { defaultAiQueue } from '../services/aiQueue';
+import { groupModelsByProvider } from '../utils/aiModels';
 
 export const STOP_TYPE_OPTIONS: { value: WaypointType; label: string }[] = [
   { value: 'origin', label: 'Origin (Departure)' },
@@ -730,10 +731,14 @@ export const EditWaypointModal: React.FC<EditWaypointModalProps> = ({
                             Select model...
                           </option>
                         )}
-                        {copywriterModels.map((m) => (
-                          <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
-                            {m.name} ({m.provider})
-                          </option>
+                        {groupModelsByProvider(copywriterModels).map((group) => (
+                          <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
+                            {group.models.map((m) => (
+                              <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
+                                {m.name}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
                     )}

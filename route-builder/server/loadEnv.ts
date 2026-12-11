@@ -1,7 +1,8 @@
 // Load local .env file if present in route-builder via process.loadEnvFile
 try {
-  if (typeof process.loadEnvFile === 'function') {
-    process.loadEnvFile(new URL('../.env', import.meta.url));
+  const metaUrl: string | undefined = import.meta.url;
+  if (metaUrl && typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(new URL('../.env', metaUrl));
   }
 } catch (err: unknown) {
   const code = (err as NodeJS.ErrnoException)?.code;

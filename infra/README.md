@@ -6,7 +6,7 @@ This directory contains the AWS Cloud Development Kit (CDK) infrastructure as co
 
 * **Static Hosting:** Amazon S3 bucket (`StaticSiteBucket`) fronted by Amazon CloudFront with Origin Access Control (OAC) and single-page application (SPA) client-side rewrite functions.
 * **App Data Persistence:** Amazon S3 bucket (`AppDataBucket`) holding user itineraries with encryption and non-public access controls.
-* **Backend API & Web Studio:** Containerized Node.js/Fastify server packaged via AWS Lambda Web Adapter (`DockerImageFunction`) with streaming HTTP response support.
+* **Backend API & Web Studio:** Bundled Node.js 24 / Fastify server (`NodejsFunction`) with the official AWS Lambda Web Adapter layer (`LambdaAdapterLayerX86`) for streaming HTTP responses without Docker/ECR builds.
 * **Security & Auth:** SSM Parameter Store integration (`/roadtrip-copilot/*`) with KMS decryption, and origin verification header (`x-copilot-origin-verify`) between CloudFront and Lambda.
 * **AI Engine:** Least-privilege Amazon Bedrock foundation model inference permissions (`us.moonshotai.kimi-k3` for Route Scout and `us.amazon.nova-2-lite-v1:0` for Copywriter).
 
@@ -19,7 +19,6 @@ When setting up Roadtrip Co-Pilot in a new or clean AWS account:
 ### 1. Prerequisites
 * AWS CLI installed and configured with administrator credentials (`aws sts get-caller-identity`).
 * Node.js 24 LTS (`>=24`) and npm 10+.
-* Docker running locally (for building the Lambda container image asset).
 
 ### 2. Bootstrap AWS CDK
 Synthesize the CDK bootstrapping resources in the target account and region:

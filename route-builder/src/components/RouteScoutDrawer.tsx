@@ -1,4 +1,5 @@
 import { AI_UNAVAILABLE_SCOUT_MESSAGE, AI_UNAVAILABLE_TOOLTIP, AI_UNAVAILABLE_SHORT } from '../constants/aiCopy';
+import { groupModelsByProvider } from '../utils/aiModels';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -1170,10 +1171,14 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
                   Select model...
                 </option>
               )}
-              {scoutModels.map((m) => (
-                <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
-                  {m.name} ({m.provider})
-                </option>
+              {groupModelsByProvider(scoutModels).map((group) => (
+                <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
+                  {group.models.map((m) => (
+                    <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>

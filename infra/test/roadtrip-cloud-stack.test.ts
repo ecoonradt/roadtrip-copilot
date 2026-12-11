@@ -90,13 +90,29 @@ describe('RoadtripCopilotCloudStack', () => {
     const template = Template.fromStack(stack);
 
     template.hasResourceProperties('AWS::Lambda::Function', {
+      Runtime: 'nodejs24.x',
+      Handler: 'run.sh',
       MemorySize: 512,
       Timeout: 300,
       Architectures: ['x86_64'],
+      Layers: [
+        {
+          'Fn::Join': [
+            '',
+            [
+              'arn:',
+              { Ref: 'AWS::Partition' },
+              ':lambda:us-east-2:753240598075:layer:LambdaAdapterLayerX86:30',
+            ],
+          ],
+        },
+      ],
       Environment: {
         Variables: Match.objectLike({
           NODE_ENV: 'production',
           PORT: '3001',
+          HOST: '0.0.0.0',
+          AWS_LAMBDA_EXEC_WRAPPER: '/opt/bootstrap',
           AWS_LWA_INVOKE_MODE: 'response_stream',
           AWS_LWA_READINESS_CHECK_PATH: '/api/health',
           S3_STORAGE_BUCKET: Match.anyValue(),

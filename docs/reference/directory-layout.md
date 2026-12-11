@@ -79,8 +79,6 @@ roadtrip-copilot/
 ├── settings.gradle.kts        # Multi-project gradle settings
 ├── build.gradle.kts           # Root build configuration
 ├── route-builder/             # Full-Stack Web Studio
-│   ├── Dockerfile             # Multi-stage Docker build with AWS Lambda Web Adapter streaming
-│   ├── .dockerignore          # Docker build exclusions
 │   ├── AGENTS.md              # Route Builder subproject agent handbook & directory structure
 │   ├── README.md              # User-facing web studio documentation & setup
 │   ├── package.json           # Node scripts (dev, build, lint, test, test:frontend, test:backend, test:browser)
@@ -109,7 +107,7 @@ roadtrip-copilot/
 │   │   ├── components/        # AppHeader, AccountMenu, AuthGateScreen, DayTabBar, RouteSelectorModal, MapCanvas, TimelineSidebar, SearchBar, EditWaypointModal, ExportModal, RouteScoutDrawer, InlineEdit
 │   │   ├── engine/            # cascade.ts (math cascade), googleMapsUrl.ts (chunking), export.ts (V2 JSON), itineraryParser.ts (multi-day import), sampleTrip.ts (in-code sample route factory)
 │   │   ├── services/          # api.ts (HTTP client), aiQueue.ts (concurrency queue)
-│   │   ├── utils/             # itinerarySession.ts (stable trip session identity across save/rename)
+│   │   ├── utils/             # itinerarySession.ts (stable trip session identity), aiModels.ts (provider-grouped model sorting)
 │   │   ├── constants/         # aiCopy.ts (provider-neutral AI-disabled UI copy)
 │   │   └── types/             # Frontend data models (auth, routing, ai, scout)
 │   └── e2e/                   # Playwright header/account/session checks (*.browser.ts). Vitest files live next to the modules they test.

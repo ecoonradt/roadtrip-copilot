@@ -136,6 +136,8 @@ describe('Bedrock generate and stream', () => {
         expect(mockSend).toHaveBeenCalledTimes(1);
         const firstCallCommand = mockSend.mock.calls[0][0] as ConverseCommand;
         expect(firstCallCommand.input.modelId).toBe('us.amazon.nova-2-lite-v1:0');
+        expect(firstCallCommand.input.inferenceConfig).toEqual({ maxTokens: 4096 });
+        expect(firstCallCommand.input.inferenceConfig?.temperature).toBeUndefined();
 
         // 2. Custom model call with alias normalization
         await adapter.generate('Generate alert prompt', {
@@ -297,12 +299,15 @@ describe('Bedrock generate and stream', () => {
         expect(concatenatedDelta).not.toContain('<thi');
         expect(concatenatedDelta).not.toContain('Secret Nova reasoning');
 
-        // 3. Verify final result tokens and text
+        // 3. Verify final result tokens and text and that inferenceConfig omits temperature
         expect(result).toEqual({
           text: 'Hello driver!',
           inputTokens: 120,
           outputTokens: 45,
         });
+        const streamCmd = mockSend.mock.calls[0][0] as ConverseStreamCommand;
+        expect(streamCmd.input.inferenceConfig).toEqual({ maxTokens: 4096 });
+        expect(streamCmd.input.inferenceConfig?.temperature).toBeUndefined();
       });
 
       it('Multi-turn parallel tool execution loop (Promise.all)', async () => {

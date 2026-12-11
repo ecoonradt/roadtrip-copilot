@@ -10,34 +10,77 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  verify:
-    name: Full-Stack & Infrastructure Verification
+  route-builder:
+    name: Route Builder Tests & Build
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
-          cache-dependency-path: |
-            route-builder/package-lock.json
-            infra/package-lock.json
+          cache-dependency-path: route-builder/package-lock.json
+
+      - name: Install dependencies
+        working-directory: route-builder
+        run: npm ci
+
+      - name: Lint, test, typecheck, and build
+        working-directory: route-builder
+        run: |
+          npm run lint
+          npm test
+          npm run typecheck:tests
+          npm run build
+
+  infra:
+    name: AWS CDK Infrastructure Tests & Synth
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: infra/package-lock.json
+
+      - name: Install dependencies
+        working-directory: infra
+        run: npm ci
+
+      - name: Build, test, and synthesize CloudFormation
+        working-directory: infra
+        env:
+          AWS_REGION: us-east-2
+        run: |
+          npm run build
+          npm test
+          npx cdk synth --quiet
+
+  android:
+    name: Android Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
 
-      - name: Install dependencies
-        run: |
-          cd route-builder && npm ci
-          cd ../infra && npm ci
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
 
-      - name: Run verification pipeline
-        run: ./scripts/ci_check.sh
+      - name: Run Android unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon

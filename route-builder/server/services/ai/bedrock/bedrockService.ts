@@ -104,6 +104,51 @@ export function getProfilePreferenceScore(profileId: string): number {
   return 10;
 }
 
+const REGION_LABEL_PREFIX_RE = /^(?:us-gov|us|global|eu|apac)\s+/i;
+
+function normalizeModelSortName(name: string, provider: string): string {
+  let cleaned = name.trim().replace(REGION_LABEL_PREFIX_RE, '');
+  const trimmedProvider = provider.trim();
+  if (trimmedProvider) {
+    const escapedProvider = trimmedProvider.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleaned = cleaned.replace(new RegExp(`^${escapedProvider}\\s+`, 'i'), '');
+    const firstProviderWord = trimmedProvider.split(/\s+/)[0];
+    if (firstProviderWord && firstProviderWord.length >= 3) {
+      const escapedFirst = firstProviderWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      cleaned = cleaned.replace(new RegExp(`^${escapedFirst}\\s+`, 'i'), '');
+    }
+  }
+  return cleaned.trim() || name.trim();
+}
+
+/**
+ * Sorts Bedrock models deterministically by provider name, then natural model name
+ * (ignoring leading region/provider prefixes), preferring US over Global profiles
+ * when both exist for the same underlying model.
+ */
+export function sortBedrockModels(models: readonly AiModelOption[]): AiModelOption[] {
+  return [...models].sort((a, b) => {
+    const providerCmp = a.provider.localeCompare(b.provider, undefined, {
+      sensitivity: 'base',
+      numeric: true,
+    });
+    if (providerCmp !== 0) return providerCmp;
+
+    const nameA = normalizeModelSortName(a.name, a.provider);
+    const nameB = normalizeModelSortName(b.name, b.provider);
+    const nameCmp = nameA.localeCompare(nameB, undefined, {
+      sensitivity: 'base',
+      numeric: true,
+    });
+    if (nameCmp !== 0) return nameCmp;
+
+    const scoreDiff = getProfilePreferenceScore(b.id) - getProfilePreferenceScore(a.id);
+    if (scoreDiff !== 0) return scoreDiff;
+
+    return a.id.localeCompare(b.id, undefined, { sensitivity: 'base', numeric: true });
+  });
+}
+
 export const ADDITIONAL_ALLOWED_MODEL_IDS = new Set<string>([
   'amazon.nova-lite-v1:0',
   'us.amazon.nova-lite-v1:0',
@@ -577,9 +622,10 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
         }
 
         const verified = checks.filter((m): m is AiModelOption => m !== null);
-        this.availableModels = pricingResult
+        const filtered = pricingResult
           ? this.applyPricingFilter(verified, pricingResult.catalog)
           : verified;
+        this.availableModels = sortBedrockModels(filtered);
         this.availabilityCheckedAt = Date.now();
         return this.availableModels;
       } finally {
@@ -828,7 +874,7 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
     const command = new ConverseCommand({
       modelId,
       messages: [{ role: 'user', content: [{ text: prompt }] }],
-      inferenceConfig: { maxTokens: 4096, temperature: 0.4 },
+      inferenceConfig: { maxTokens: 4096 },
     });
 
     let response;
@@ -991,7 +1037,7 @@ export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
         modelId: activeModelId,
         messages,
         ...(toolConfig ? { toolConfig } : {}),
-        inferenceConfig: { maxTokens: 4096, temperature: 0.4 },
+        inferenceConfig: { maxTokens: 4096 },
       });
 
       let turnRawText = '';

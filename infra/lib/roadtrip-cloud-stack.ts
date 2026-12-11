@@ -43,11 +43,12 @@ export interface RoadtripCopilotCloudStackProps extends cdk.StackProps {
 
 export const DEFAULT_BEDROCK_SCOUT_MODEL_ID = 'us.moonshotai.kimi-k3';
 export const DEFAULT_BEDROCK_COPYWRITER_MODEL_ID = 'us.amazon.nova-2-lite-v1:0';
+export const LAMBDA_WEB_ADAPTER_LAYER_VERSION = 30;
 
 export class RoadtripCopilotCloudStack extends cdk.Stack {
   public readonly staticSiteBucket: s3.Bucket;
   public readonly appDataBucket: s3.Bucket;
-  public readonly fastifyApiFunction: lambda.DockerImageFunction;
+  public readonly fastifyApiFunction: lambda_nodejs.NodejsFunction;
   public readonly refreshPricingFunction: lambda_nodejs.NodejsFunction;
   public readonly refreshPricingSchedule: scheduler.Schedule;
   public readonly pricingRefreshAlertTopic: sns.Topic;
@@ -105,17 +106,45 @@ export class RoadtripCopilotCloudStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
-    // 3. FastifyApiFunction (DockerImageFunction)
-    this.fastifyApiFunction = new lambda.DockerImageFunction(this, 'FastifyApiFunction', {
-      code: lambda.DockerImageCode.fromImageAsset(path.resolve(__dirname, '../../route-builder'), {
-        exclude: ['node_modules', 'dist', 'dist-server', 'tests', 'e2e', 'src', '.vite', '.git', '**/*.test.ts', '**/*.test.tsx'],
-      }),
+    // 3. FastifyApiFunction (Zip Node.js 24 Lambda + AWS Lambda Web Adapter Layer)
+    // Uses standard zip packaging with the official Lambda Web Adapter layer instead of a
+    // Docker container image so the function never transitions to Inactive after idle weeks,
+    // cold-starts faster, and deploys via esbuild without Docker/ECR builds.
+    const routeBuilderRoot = path.resolve(__dirname, '../../route-builder');
+    const lambdaAdapterLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this,
+      'LambdaAdapterLayer',
+      `arn:${cdk.Aws.PARTITION}:lambda:${this.region}:753240598075:layer:LambdaAdapterLayerX86:${LAMBDA_WEB_ADAPTER_LAYER_VERSION}`,
+    );
+
+    this.fastifyApiFunction = new lambda_nodejs.NodejsFunction(this, 'FastifyApiFunction', {
+      projectRoot: routeBuilderRoot,
+      depsLockFilePath: path.join(routeBuilderRoot, 'package-lock.json'),
+      entry: path.join(routeBuilderRoot, 'server/index.ts'),
+      handler: 'run.sh',
+      runtime: lambda.Runtime.NODEJS_24_X,
       architecture: lambda.Architecture.X86_64,
+      layers: [lambdaAdapterLayer],
       memorySize: 512,
       timeout: cdk.Duration.minutes(5),
+      bundling: {
+        minify: true,
+        externalModules: [],
+        commandHooks: {
+          beforeBundling: () => [],
+          beforeInstall: () => [],
+          afterBundling: (_inputDir: string, outputDir: string) => [
+            `mv "${outputDir}/index.js" "${outputDir}/index.cjs"`,
+            `printf '#!/bin/bash\\nexec node index.cjs\\n' > "${outputDir}/run.sh"`,
+            `chmod +x "${outputDir}/run.sh"`,
+          ],
+        },
+      },
       environment: {
         NODE_ENV: 'production',
         PORT: '3001',
+        HOST: '0.0.0.0',
+        AWS_LAMBDA_EXEC_WRAPPER: '/opt/bootstrap',
         AWS_LWA_INVOKE_MODE: 'response_stream',
         AWS_LWA_READINESS_CHECK_PATH: '/api/health',
         S3_STORAGE_BUCKET: this.appDataBucket.bucketName,
@@ -196,9 +225,8 @@ export class RoadtripCopilotCloudStack extends cdk.Stack {
     );
 
     // 3b. RefreshBedrockPricingFunction (Weekly Scheduled Standard Node.js Lambda, ADR-0013)
-    // Uses standard NodejsFunction rather than the Fastify Docker image because the Docker image
-    // bakes in AWS Lambda Web Adapter (/opt/extensions/lambda-adapter) expecting an HTTP server on :3001.
-    const routeBuilderRoot = path.resolve(__dirname, '../../route-builder');
+    // Provisioned separately from FastifyApiFunction because FastifyApiFunction attaches
+    // the Lambda Web Adapter layer + exec wrapper for HTTP streaming on :3001.
     this.refreshPricingFunction = new lambda_nodejs.NodejsFunction(
       this,
       'RefreshBedrockPricingFunction',

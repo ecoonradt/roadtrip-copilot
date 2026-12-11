@@ -9,6 +9,7 @@ import {
   sanitizeBedrockResponse,
   formatBedrockToolLabel,
   toFoundationModelId,
+  sortBedrockModels,
 } from './bedrockService.js';
 import type { BedrockClient } from '@aws-sdk/client-bedrock';
 import {
@@ -39,6 +40,28 @@ describe('Bedrock model discovery and availability', () => {
       expect(toFoundationModelId('eu.anthropic.claude-sonnet-4-6')).toBe('anthropic.claude-sonnet-4-6');
       expect(toFoundationModelId('apac.amazon.nova-pro-v1:0')).toBe('amazon.nova-pro-v1:0');
       expect(toFoundationModelId('deepseek.v3.2')).toBe('deepseek.v3.2');
+    });
+
+    it('sorts discovered models logically by provider, base name, and US before Global preference', () => {
+      const sorted = sortBedrockModels([
+        { id: 'global.moonshotai.kimi-k3', name: 'Global Moonshot AI Kimi K3', provider: 'Moonshot AI', description: '', role: 'both' },
+        { id: 'us.xai.grok-4.7', name: 'US xAI Grok 4.7', provider: 'xAI', description: '', role: 'both' },
+        { id: 'global.amazon.nova-2-lite-v1:0', name: 'GLOBAL Amazon Nova 2 Lite', provider: 'Amazon', description: '', role: 'both' },
+        { id: 'us.amazon.nova-pro-v1:0', name: 'US Nova Pro', provider: 'Amazon', description: '', role: 'both' },
+        { id: 'us.amazon.nova-2-lite-v1:0', name: 'US Amazon Nova 2 Lite', provider: 'Amazon', description: '', role: 'both' },
+        { id: 'us.moonshotai.kimi-k3', name: 'US Moonshot AI Kimi K3', provider: 'Moonshot AI', description: '', role: 'both' },
+        { id: 'moonshotai.kimi-k2.5', name: 'Kimi K2.5', provider: 'Moonshot AI', description: '', role: 'both' },
+      ]);
+
+      expect(sorted.map((m) => m.id)).toEqual([
+        'us.amazon.nova-2-lite-v1:0',
+        'global.amazon.nova-2-lite-v1:0',
+        'us.amazon.nova-pro-v1:0',
+        'moonshotai.kimi-k2.5',
+        'us.moonshotai.kimi-k3',
+        'global.moonshotai.kimi-k3',
+        'us.xai.grok-4.7',
+      ]);
     });
 
     it('filters the catalog using active inference profiles and foundation model availability', async () => {
@@ -111,8 +134,8 @@ describe('Bedrock model discovery and availability', () => {
 
       const available = await adapter.getAvailableModels();
       expect(available.map((m) => m.id)).toEqual([
-        'us.moonshotai.kimi-k3',
         'us.amazon.nova-2-lite-v1:0',
+        'us.moonshotai.kimi-k3',
       ]);
       expect(adapter.getModelCatalog().models).toHaveLength(2);
 
