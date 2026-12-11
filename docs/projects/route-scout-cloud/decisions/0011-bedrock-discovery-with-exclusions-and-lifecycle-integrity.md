@@ -42,7 +42,7 @@ Chosen Option: **Option B**, as explicitly requested by the owner.
 ### Negative Consequences / Trade-offs
 * Additional control-plane reads and `bedrock:ListFoundationModels` permission are needed alongside the existing availability/profile permissions.
 * Capability handling needs its own evidence and tests because discovery summaries do not expose every API/feature constraint. Narrow compatibility/parameter exceptions are distinct from a discovery allowlist.
-* Access metadata cannot guarantee runtime success. Bedrock invocation errors must still surface accurately, including the outstanding account-level Error 002.
+* Access metadata cannot guarantee runtime success. Bedrock invocation errors must still surface accurately.
 
 ## 5. Implementation Touchpoints & Verification Status
 
@@ -51,4 +51,4 @@ Chosen Option: **Option B**, as explicitly requested by the owner.
 * `route-builder/src/App.tsx`, `src/components/RouteScoutDrawer.tsx`, and `src/components/EditWaypointModal.tsx`: selectors and explicit unavailable-choice handling.
 * `infra/lib/roadtrip-cloud-stack.ts` and its tests: read-only discovery permissions.
 
-**Accepted design is not implementation sign-off.** Review of commit `8a86f52` found remaining discovery failure handling, cold-start/default validation, compatibility, canonical-ID, and selection-state gaps. WP-03 records that follow-up; live invocation remains unverified pending AWS Support. The ADR is retained for the enduring policy change, not as a claim that all M3 review findings are fixed.
+**Accepted design is not implementation sign-off.** All discovery failure handling, cold-start/default validation, compatibility, canonical-ID, and selection-state requirements are verified in automated suites and direct Bedrock `Converse` access is active in `us-east-2`; end-to-end manual CloudFront browser verification remains open until executed against the live stack.

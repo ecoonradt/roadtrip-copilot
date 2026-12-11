@@ -13,11 +13,11 @@
 While preparing Milestone 3 (`AwsBedrockHarnessAdapter` in `us-east-2`), read-only verification against the project's AWS account (`597787441620`, assigned region `us-east-2`) using `aws bedrock list-foundation-models` and `aws bedrock list-inference-profiles`, plus attempted `aws bedrock-runtime converse` calls, surfaced three operational realities that differ from idealized documentation examples:
 
 1. **Inference Profile Requirement (`INFERENCE_PROFILE` vs. `ON_DEMAND`):**
-   In `us-east-2`, many frontier models on Amazon Bedrock (including `moonshotai.kimi-k3`, `amazon.nova-2-lite-v1:0`, `amazon.nova-pro-v1:0`, `anthropic.claude-*`, `openai.gpt-6-*`, `xai.grok-*`, and `meta.llama4-*`) advertise `inferenceTypesSupported: ["INFERENCE_PROFILE"]` rather than direct `ON_DEMAND` foundation-model invocation. Invoking their bare foundation model ID (e.g., `moonshotai.kimi-k3` or `amazon.nova-pro-v1:0`) throws `ValidationException: Invocation of model ID ... with on-demand throughput isn’t supported. Retry your request with the ID or ARN of an inference profile that contains this model`. Invoking their system-defined US inference profile (`us.moonshotai.kimi-k3`, `us.amazon.nova-2-lite-v1:0`, `us.amazon.nova-pro-v1:0`) is the required invocation form in `us-east-2`. Live invocation of any model is currently blocked by the account-level `ValidationException: Error 002` described in §6, so this remains catalog-verified rather than runtime-verified.
+   In `us-east-2`, many frontier models on Amazon Bedrock (including `moonshotai.kimi-k3`, `amazon.nova-2-lite-v1:0`, `amazon.nova-pro-v1:0`, `anthropic.claude-*`, `openai.gpt-6-*`, `xai.grok-*`, and `meta.llama4-*`) advertise `inferenceTypesSupported: ["INFERENCE_PROFILE"]` rather than direct `ON_DEMAND` foundation-model invocation. Invoking their bare foundation model ID (e.g., `moonshotai.kimi-k3` or `amazon.nova-pro-v1:0`) throws `ValidationException: Invocation of model ID ... with on-demand throughput isn’t supported. Retry your request with the ID or ARN of an inference profile that contains this model`. Invoking their system-defined US inference profile (`us.moonshotai.kimi-k3`, `us.amazon.nova-2-lite-v1:0`, `us.amazon.nova-pro-v1:0`) is the required invocation form in `us-east-2`, and live `Converse` calls on the default profiles succeed on the project account (§6).
    Meanwhile, other models in `us-east-2` (`openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `deepseek.v3.2`, `mistral.mistral-large-3-675b-instruct`, `moonshotai.kimi-k2.5`, `amazon.nova-lite-v1:0`) support direct `ON_DEMAND` invocation using their bare foundation model ID.
 
 2. **Account-Level Provider Entitlements vs. Out-of-the-Box Active Models:**
-   On a standard self-serve AWS project account without separate AWS Sales contracts or Anthropic use-case form submissions, `openai.gpt-6-*`, `anthropic.claude-sonnet-5-5`, and `xai.grok-4.7` return `AccessDeniedException` (`not available for this account... contact AWS Sales`), and certain Anthropic models return `ResourceNotFoundException` until the Anthropic use-case form is submitted. By contrast, frontier models including **Moonshot Kimi K3 (`us.moonshotai.kimi-k3`)**, **Amazon Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`)**, **Amazon Nova Pro (`us.amazon.nova-pro-v1:0`)**, **OpenAI GPT-OSS 120B (`openai.gpt-oss-120b-1:0`)**, **OpenAI GPT-OSS 20B (`openai.gpt-oss-20b-1:0`)**, **DeepSeek V3.2 (`deepseek.v3.2`)**, **Mistral Large 3 675B (`mistral.mistral-large-3-675b-instruct`)**, and **Moonshot Kimi K2.5 (`moonshotai.kimi-k2.5`)** are listed for `us-east-2` with `ConverseStream` and `toolConfig` support. Runtime confirmation is still pending resolution of the account-level Error 002 (§6).
+   On a standard self-serve AWS project account without separate AWS Sales contracts or Anthropic use-case form submissions, `openai.gpt-6-*`, `anthropic.claude-sonnet-5-5`, and `xai.grok-4.7` return `AccessDeniedException` (`not available for this account... contact AWS Sales`), and certain Anthropic models return `ResourceNotFoundException` until the Anthropic use-case form is submitted. By contrast, frontier models including **Moonshot Kimi K3 (`us.moonshotai.kimi-k3`)**, **Amazon Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`)**, **Amazon Nova Pro (`us.amazon.nova-pro-v1:0`)**, **OpenAI GPT-OSS 120B (`openai.gpt-oss-120b-1:0`)**, **OpenAI GPT-OSS 20B (`openai.gpt-oss-20b-1:0`)**, **DeepSeek V3.2 (`deepseek.v3.2`)**, **Mistral Large 3 675B (`mistral.mistral-large-3-675b-instruct`)**, and **Moonshot Kimi K2.5 (`moonshotai.kimi-k2.5`)** are listed for `us-east-2` with `ConverseStream` and `toolConfig` support, and the default models (`us.moonshotai.kimi-k3` and `us.amazon.nova-2-lite-v1:0`) are runtime-verified via `Converse` (§6).
 
 3. **Reasoning Content & `<thinking>` Tag Variations Across Providers:**
    In Bedrock `Converse` / `ConverseStream`:
@@ -39,7 +39,7 @@ While preparing Milestone 3 (`AwsBedrockHarnessAdapter` in `us-east-2`), read-on
 Chosen Option: **Option B**.
 
 ### Positive Consequences
-* A deterministic, fail-loud adapter targeting `us-east-2` that normalizes bare model IDs to the inference profile IDs the catalog requires, with no silent fallback path. End-to-end invocation against the project account remains pending AWS support for Error 002 (§6).
+* A deterministic, fail-loud adapter targeting `us-east-2` that normalizes bare model IDs to the inference profile IDs the catalog requires, with no silent fallback path and verified `Converse` invocation on the project account (§6).
 * Seamless compatibility if a user or environment variable specifies either a bare model ID (`moonshotai.kimi-k3`, `anthropic.claude-sonnet-5-5`, `openai.gpt-6-luna`) or its inference profile ID (`us.moonshotai.kimi-k3`, `us.anthropic.claude-sonnet-5-5`, `us.openai.gpt-6-luna`).
 * Clean chat bubbles and JSON parsing across all Bedrock model families (Moonshot, Amazon Nova, OpenAI, DeepSeek, Mistral, Anthropic, xAI).
 
@@ -57,13 +57,12 @@ Chosen Option: **Option B**.
   * Grant `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on `arn:aws:bedrock:*::foundation-model/*` and `arn:aws:bedrock:*:${this.account}:inference-profile/*`.
   * Grant `bedrock:GetFoundationModelAvailability` and `bedrock:ListInferenceProfiles` on `*`.
 
-## 6. Addendum (2026-10-23): Account Plan Transition & Outstanding Error 002
+## 6. Account Plan & Bedrock Access Status
 
-Runtime invocation tests against `us-east-2` Bedrock models return `ValidationException: Error 002: Access to Bedrock models is not allowed for this account`. The account was upgraded from the AWS 'New Experience' Free Tier plan to `PAID` (promotional credits expanded to $159.99) and Advanced Features were activated. That removed the Free Tier plan restrictions, but **Error 002 still reproduces** and the account is still awaiting AWS Support resolution.
+The project AWS account (`597787441620`) operates on a `PAID` plan with Advanced Features enabled, and the earlier account-level Bedrock `Error 002` restriction has been resolved: live `bedrock-runtime:Converse` calls in `us-east-2` succeed on the configured defaults (`us.amazon.nova-2-lite-v1:0` and `us.moonshotai.kimi-k3`).
 
-Consequences:
+Operational invariants:
 
-* The adapter, catalog, IAM policy, and unit/integration tests are implemented and verified locally; live Bedrock invocation is **not** verified.
-* No documentation, test, or status message may claim Error 002 is resolved until an actual `Converse`/`ConverseStream` call succeeds on the account.
-* `/api/ai/status` must continue to report `available: false` with the upstream error when model availability cannot be confirmed, rather than advertising the catalog.
+* `/api/ai/status` continues to fail closed (`available: false` or `503` when the pricing catalog is unavailable) whenever model availability or token pricing cannot be confirmed, rather than advertising an unverified catalog.
+* `us.moonshotai.kimi-k3` emits structured `reasoningContent` blocks before user-visible `text` tokens; callers and smoke tests using low `maxTokens` caps must account for reasoning-token budget before text emission.
 

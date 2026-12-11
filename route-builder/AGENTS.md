@@ -36,7 +36,7 @@
     3. Keep all provider-specific SDK clients, pricing calculation logic, and rate caches private to that directory.
     4. Register the new adapter instance in `server/services/ai/aiRegistry.ts`. Never leak provider-specific classes or types into domain logic, routes, or frontend UI.
   * `AiService` is provider-agnostic: it owns the adapter registry and resolves `preferredEngine` (`'auto'`/undefined → the primary adapter; anything else must be registered, else HTTP 400). `server/services/ai/aiRegistry.ts` is the sole composition root and registers `AwsBedrockHarnessAdapter` as the primary provider. Swapping providers is a registry change, not a change to generation, parsing, Scout, or UI code.
-  * `AwsBedrockHarnessAdapter` (`server/services/ai/bedrock/bedrockService.ts`): The only adapter that ships today. Uses Amazon Bedrock's unified `ConverseCommand` and `ConverseStreamCommand` (`@aws-sdk/client-bedrock-runtime`), defaults to `us.moonshotai.kimi-k3` for Route Scout and `us.amazon.nova-2-lite-v1:0` for alert copywriting (`ADR-0010`, `ADR-0011`), normalizes bare foundation model IDs to system-defined `us.` inference profiles where required, and dynamically discovers available models from AWS Bedrock filtered by account availability and explicit policy exclusions (`GET /api/ai/status`).
+  * `AwsBedrockHarnessAdapter` (`server/services/ai/bedrock/bedrockService.ts`): The only adapter that ships today. Uses Amazon Bedrock's unified `ConverseCommand` and `ConverseStreamCommand` (`@aws-sdk/client-bedrock-runtime`), defaults to `us.moonshotai.kimi-k3` for Route Scout and `us.amazon.nova-2-lite-v1:0` for alert copywriting (`ADR-0010`, `ADR-0011`), normalizes bare foundation model IDs to system-defined `us.` inference profiles where required, and dynamically discovers available models from AWS Bedrock filtered by account availability, explicit policy exclusions, and the cached Bedrock pricing catalog (`s3://<AppDataBucket>/pricing/bedrock-us-east-2.json` in cloud; `itineraries/.spend/pricing/bedrock-us-east-2.json` in local dev via `npm run refresh:pricing`), surfacing `HTTP 503` when pricing is unavailable or a model is unpriced (`GET /api/ai/status`).
   * Legacy local CLI (`agy`), Gemini Studio adapters, and the deterministic template generator were removed in M3 under Rule 12. There is no offline AI copy path: a provider failure or malformed payload surfaces as an error (HTTP 502), never as substitute content.
   * Provider-neutral UI: all AI-disabled copy lives in `src/constants/aiCopy.ts` and names no vendor. Never hardcode a provider name in components.
   * Graceful UI Disabling: AI features (alert copywriting and Route Scout) require the active provider to be reachable with an account that can invoke the selected model; when unavailable, the studio disables all AI buttons with informative tooltips. `/api/ai/status` reports `available: false` and the upstream error rather than advertising unverified models.
@@ -99,6 +99,9 @@ The canonical, annotated repository directory layout is maintained in [`docs/ref
 ```bash
 # Start both Frontend (:5173) and Backend (:3001)
 npm run dev
+
+# Seed/refresh the local Bedrock pricing cache (required for AI endpoints in npm run dev)
+npm run refresh:pricing
 
 # Run ESLint architectural boundary checks
 npm run lint

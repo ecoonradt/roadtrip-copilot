@@ -63,6 +63,11 @@ The canonical repository directory layout and architectural component map is mai
   ```bash
   cd route-builder && npm run dev
   ```
+* **Seed Local Bedrock Pricing Cache (Required for Local AI Features):**
+  ```bash
+  cd route-builder && npm run refresh:pricing
+  ```
+  Populates `itineraries/.spend/pricing/bedrock-us-east-2.json` via local AWS credentials (`us-east-2`) and optional `route-builder/.env` (`GOOGLE_PLACES_API_KEY`, `BRAVE_SEARCH_API_KEY`); without it, local AI endpoints fail loudly with `HTTP 503`.
 * **Compile TypeScript & Production Build:**
   ```bash
   cd route-builder && npm run build
@@ -122,6 +127,7 @@ The canonical repository directory layout and architectural component map is mai
     * **No Unnecessary ADRs:** Reserve ADRs (`decisions/`) strictly for high-level, lasting system-architecture decisions. Module-level algorithms, API payload quirks, and step-level implementation details belong in the active Work Package (`WP-XX`) and code comments—never in a new ADR unless system architecture changes (and only with user alignment).
     * **Update In-Place (No Meta-History):** While a milestone or decision is in flight, update docs, plans, and ADRs in place. Never append chronological `"Amendment (date)..."` blocks, `"Supersedes earlier draft"` notes, or stories of prior attempts and review rounds.
     * **No Ephemeral Process References in Durable Files:** Permanent docs (`AGENTS.md`, `README.md`, Tier-1 blueprints, `DECISIONS.md`, `decisions/*.md`) and source code comments must describe timeless system state—**never reference milestone IDs (`M4.5`), work-package step numbers (`Step 1`, `Step 2`), or review gates (`Gate 1`, `Gate 2A/2B`) outside `ROADMAP.md` and `plan/active/WP-*.md`**.
+14. **Never Invoke Paid AI Inference Without Explicit Instruction:** Never run live Amazon Bedrock inference (`Converse`, `ConverseStream`, `InvokeModel*`) or paid AI/grounding endpoints during status checks, exploration, or testing unless the user explicitly instructs you to do so. Use free read-only metadata APIs and fixture-backed unit tests instead.
 
 ---
 
@@ -153,8 +159,8 @@ Direct single-agent collaboration is the **default** across the repository; mult
 * **OpenCode:** `.opencode/rules/harness.md` (OpenCode-specific opt-in workflow)
 
 ### D. Session Lifecycle
-1. **Kickoff:** read `DECISIONS.md` and the active Work Package. If `plan/active/` is empty, author
-   `ROADMAP.md` and the next WP (organized into thin vertical slices aligned with the author) before touching code. Verify live cloud/SDK/runtime assumptions with read-only checks. Confirm scope with the user, then begin.
+1. **Kickoff & Live Status Checks:** read `DECISIONS.md`, `plan/ROADMAP.md`, and the active Work Package. If `plan/active/` is empty, author
+   `ROADMAP.md` and the next WP (organized into thin vertical slices aligned with the author) before touching code. When reporting project/cloud status or verifying live AWS prerequisites (stack `RoadtripCopilotCloudStack`, S3 `pricing/bedrock-us-east-2.json` and `users/*` objects, Bedrock `us-east-2` metadata, CloudWatch alarms), run **read-only metadata checks** against live AWS rather than relying solely on static docs—preferring `aws-mcp` (`aws___run_script`) when available and falling back to the authenticated `aws` CLI if not—and never invoke paid Bedrock inference (Rule 14). Confirm scope with the user, then begin.
 2. **In-flight:** present a concise Slice Brief before multi-file edits, implement directly (or via opt-in orchestration), verify real wiring and unhappy-path tests, and log tactical discoveries in the active WP (Rule 13).
 3. **Wrap-up:** perform the Pre-PR Diff Audit, run `./scripts/ci_check.sh` and `npm run test:browser`, sync living docs, update the WP handoff log, and archive the WP once its Definition of Done is verified.
 
