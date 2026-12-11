@@ -1,7 +1,7 @@
 # ADR-0010: Amazon Bedrock Inference Profiles, Regional Model Availability & Reasoning Tag Hygiene
 
 * **Date:** 2026-10-22
-* **Status:** Accepted
+* **Status:** Superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md)
 * **Deciders:** Eric, Antigravity
 * **Related Work Package:** [`WP-03-bedrock-adapter-and-model-selection.md`](../plan/active/WP-03-bedrock-adapter-and-model-selection.md)
 

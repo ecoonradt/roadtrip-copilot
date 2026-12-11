@@ -127,7 +127,10 @@ export function App() {
   const [defaultCopywriterModelId, setDefaultCopywriterModelId] = useState<string>('');
   const [defaultEnabledModelIds, setDefaultEnabledModelIds] = useState<string[]>([]);
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState<boolean>(false);
+  const [isLoadingSettings, setIsLoadingSettings] = useState<boolean>(false);
   const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null);
+  const [settingsSaveError, setSettingsSaveError] = useState<string | null>(null);
   const [selectedScoutModelId, setSelectedScoutModelId] = useState<string>(() =>
     typeof window !== 'undefined' ? localStorage.getItem('copilot_scout_model_id') || '' : ''
   );
@@ -138,6 +141,8 @@ export function App() {
   const settingsSeqRef = useRef<number>(0);
   const prevAppliedScoutPrefRef = useRef<string | null>(null);
   const prevAppliedCopywriterPrefRef = useRef<string | null>(null);
+  const localScoutChoiceRef = useRef<string | null>(null);
+  const localCopywriterChoiceRef = useRef<string | null>(null);
 
   const effectiveEnabledModelIds = useMemo(() => {
     if (aiModels.length === 0) return [];
@@ -161,6 +166,8 @@ export function App() {
   }, [aiModels, effectiveEnabledModelIds]);
 
   const handleSelectScoutModel = useCallback((modelId: string) => {
+    localScoutChoiceRef.current = modelId;
+    setSettingsSaveError(null);
     setSelectedScoutModelId(modelId);
     if (typeof window !== 'undefined') {
       localStorage.setItem('copilot_scout_model_id', modelId);
@@ -169,17 +176,29 @@ export function App() {
     void saveUserSettings({ scoutModelId: modelId }).then(
       (updated) => {
         if (seq === settingsSeqRef.current) {
+          localScoutChoiceRef.current = null;
+          prevAppliedScoutPrefRef.current = updated.scoutModelId ?? null;
           setSettingsLoadError(null);
+          setSettingsSaveError(null);
+          setSettingsLoaded(true);
+          setIsLoadingSettings(false);
           setUserSettings(updated);
         }
       },
-      () => {
-        // Preserve optimistic local selection if persistence fails
+      (err: unknown) => {
+        if (seq === settingsSeqRef.current) {
+          const msg = err instanceof Error ? err.message : 'Unable to persist model selection';
+          setSettingsSaveError(
+            `Could not sync Route Scout model (${msg}). Keeping selection in this browser.`
+          );
+        }
       }
     );
   }, []);
 
   const handleSelectCopywriterModel = useCallback((modelId: string) => {
+    localCopywriterChoiceRef.current = modelId;
+    setSettingsSaveError(null);
     setSelectedCopywriterModelId(modelId);
     if (typeof window !== 'undefined') {
       localStorage.setItem('copilot_copywriter_model_id', modelId);
@@ -188,12 +207,22 @@ export function App() {
     void saveUserSettings({ copywriterModelId: modelId }).then(
       (updated) => {
         if (seq === settingsSeqRef.current) {
+          localCopywriterChoiceRef.current = null;
+          prevAppliedCopywriterPrefRef.current = updated.copywriterModelId ?? null;
           setSettingsLoadError(null);
+          setSettingsSaveError(null);
+          setSettingsLoaded(true);
+          setIsLoadingSettings(false);
           setUserSettings(updated);
         }
       },
-      () => {
-        // Preserve optimistic local selection if persistence fails
+      (err: unknown) => {
+        if (seq === settingsSeqRef.current) {
+          const msg = err instanceof Error ? err.message : 'Unable to persist model selection';
+          setSettingsSaveError(
+            `Could not sync Copywriter model (${msg}). Keeping selection in this browser.`
+          );
+        }
       }
     );
   }, []);
@@ -224,17 +253,24 @@ export function App() {
 
   const loadUserSettings = useCallback(async () => {
     const seq = ++settingsSeqRef.current;
+    setIsLoadingSettings(true);
     try {
       const settings = await fetchUserSettings();
       if (seq === settingsSeqRef.current) {
         setSettingsLoadError(null);
         setUserSettings(settings);
+        setSettingsLoaded(true);
       }
     } catch (err: unknown) {
       if (seq === settingsSeqRef.current) {
         setSettingsLoadError(
           err instanceof Error ? err.message : 'Unable to load your saved model settings.'
         );
+        setSettingsLoaded(true);
+      }
+    } finally {
+      if (seq === settingsSeqRef.current) {
+        setIsLoadingSettings(false);
       }
     }
   }, []);
@@ -260,14 +296,24 @@ export function App() {
     const savedScoutPref = userSettings?.scoutModelId ?? null;
     const scoutPrefChanged = savedScoutPref !== prevAppliedScoutPrefRef.current;
     prevAppliedScoutPrefRef.current = savedScoutPref;
+    const hasPendingLocalScout = Boolean(
+      localScoutChoiceRef.current && scoutEligible.some((m) => m.id === localScoutChoiceRef.current)
+    );
 
     const savedCopywriterPref = userSettings?.copywriterModelId ?? null;
     const copywriterPrefChanged = savedCopywriterPref !== prevAppliedCopywriterPrefRef.current;
     prevAppliedCopywriterPrefRef.current = savedCopywriterPref;
+    const hasPendingLocalCopywriter = Boolean(
+      localCopywriterChoiceRef.current &&
+        copywriterEligible.some((m) => m.id === localCopywriterChoiceRef.current)
+    );
 
     setSelectedScoutModelId((prev) => {
       const preferredPref =
-        scoutPrefChanged && savedScoutPref && scoutEligible.some((m) => m.id === savedScoutPref)
+        !hasPendingLocalScout &&
+        scoutPrefChanged &&
+        savedScoutPref &&
+        scoutEligible.some((m) => m.id === savedScoutPref)
           ? savedScoutPref
           : '';
       const nextId =
@@ -288,6 +334,7 @@ export function App() {
 
     setSelectedCopywriterModelId((prev) => {
       const preferredPref =
+        !hasPendingLocalCopywriter &&
         copywriterPrefChanged &&
         savedCopywriterPref &&
         copywriterEligible.some((m) => m.id === savedCopywriterPref)
@@ -357,7 +404,12 @@ export function App() {
       });
 
       if (seq !== settingsSeqRef.current) return;
+      localScoutChoiceRef.current = null;
+      localCopywriterChoiceRef.current = null;
       setSettingsLoadError(null);
+      setSettingsSaveError(null);
+      setSettingsLoaded(true);
+      setIsLoadingSettings(false);
       setUserSettings(saved);
       prevAppliedScoutPrefRef.current = saved.scoutModelId ?? null;
       prevAppliedCopywriterPrefRef.current = saved.copywriterModelId ?? null;
@@ -484,10 +536,15 @@ export function App() {
       settingsSeqRef.current += 1;
       prevAppliedScoutPrefRef.current = null;
       prevAppliedCopywriterPrefRef.current = null;
+      localScoutChoiceRef.current = null;
+      localCopywriterChoiceRef.current = null;
       setIsConnecting(false);
       setIsSettingsOpen(false);
       setUserSettings(null);
+      setSettingsLoaded(false);
+      setIsLoadingSettings(false);
       setSettingsLoadError(null);
+      setSettingsSaveError(null);
       setAiModels([]);
       setAiStatusLoaded(false);
       setSelectedScoutModelId('');
@@ -1677,6 +1734,24 @@ export function App() {
             </div>
           )}
 
+          {/* Non-blocking Warning Banner if Model Preference Persistence Failed */}
+          {settingsSaveError && (
+            <div
+              role="status"
+              className="absolute bottom-4 left-4 z-[1000] max-w-md p-3 text-xs bg-amber-950/90 text-amber-200 border border-amber-700/80 rounded-xl shadow-xl backdrop-blur-md flex items-start justify-between gap-2"
+            >
+              <span>{settingsSaveError}</span>
+              <button
+                type="button"
+                aria-label="Dismiss settings save warning"
+                onClick={() => setSettingsSaveError(null)}
+                className="text-amber-300 hover:text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {/* Leaflet Map Canvas */}
           <MapCanvas
             waypoints={waypoints}
@@ -1757,6 +1832,7 @@ export function App() {
         onSave={handleSaveModelSettings}
         aiAvailable={aiAvailable}
         aiMessage={aiStatusMessage}
+        isLoading={isAuthAuthorized && (!settingsLoaded || isLoadingSettings)}
         loadError={settingsLoadError}
         onRetryLoad={() => void loadUserSettings()}
       />

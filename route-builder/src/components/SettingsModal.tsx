@@ -26,6 +26,7 @@ export interface SettingsModalProps {
   onSave: (enabledModelIds: string[]) => Promise<void> | void;
   aiAvailable?: boolean;
   aiMessage?: string;
+  isLoading?: boolean;
   loadError?: string | null;
   onRetryLoad?: () => void;
 }
@@ -70,6 +71,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSave,
   aiAvailable = true,
   aiMessage,
+  isLoading = false,
   loadError,
   onRetryLoad,
 }) => {
@@ -82,7 +84,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
+  const prevLoadingRef = useRef<boolean>(isLoading);
   const prevLoadErrorRef = useRef<string | null | undefined>(loadError);
+  const hasUserEditedRef = useRef<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<{ focus?: () => void } | null>(null);
@@ -94,6 +98,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ? (document.activeElement as { focus?: () => void } | null)
           : null;
       previousFocusRef.current = active && typeof active.focus === 'function' ? active : null;
+      hasUserEditedRef.current = false;
       setDraftEnabledIds(new Set(enabledModelIds));
       setSaveError(null);
       setIsSaving(false);
@@ -106,7 +111,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (focusTarget && typeof focusTarget.focus === 'function') {
         focusTarget.focus();
       }
-    } else if (isOpen && Boolean(prevLoadErrorRef.current) && !loadError) {
+    } else if (
+      isOpen &&
+      !isLoading &&
+      !loadError &&
+      !hasUserEditedRef.current &&
+      (prevLoadingRef.current || Boolean(prevLoadErrorRef.current))
+    ) {
       setDraftEnabledIds(new Set(enabledModelIds));
     } else if (!isOpen && wasOpenRef.current) {
       if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
@@ -115,8 +126,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       previousFocusRef.current = null;
     }
     wasOpenRef.current = isOpen;
+    prevLoadingRef.current = isLoading;
     prevLoadErrorRef.current = loadError;
-  }, [isOpen, enabledModelIds, loadError]);
+  }, [isOpen, enabledModelIds, isLoading, loadError]);
 
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return;
@@ -249,6 +261,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const toggleModel = (modelId: string) => {
+    if (isLoading || isSaving) return;
+    hasUserEditedRef.current = true;
     setSaveError(null);
     setDraftEnabledIds((prev) => {
       const next = new Set(prev);
@@ -262,16 +276,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleResetDefaults = () => {
+    if (isLoading || isSaving) return;
+    hasUserEditedRef.current = true;
     setSaveError(null);
     const fallbackIds =
       defaultEnabledModelIds && defaultEnabledModelIds.length > 0
         ? defaultEnabledModelIds
-        : models.map((m) => m.id);
+        : models.slice(0, 12).map((m) => m.id);
     setDraftEnabledIds(new Set(fallbackIds));
   };
 
   const handleSave = async () => {
-    if (!enabledSummary.isValid || isSaving) return;
+    if (!enabledSummary.isValid || isSaving || isLoading) return;
     setIsSaving(true);
     setSaveError(null);
     try {
@@ -485,7 +501,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           aria-label={`Enable ${model.name}`}
                           checked={checked}
                           onChange={() => toggleModel(model.id)}
-                          className="mt-0.5 rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500 cursor-pointer"
+                          disabled={isLoading || isSaving}
+                          className="mt-0.5 rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500 cursor-pointer disabled:opacity-50"
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -549,6 +566,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Footer */}
         <div className="px-5 py-3.5 bg-slate-900 border-t border-slate-800 space-y-2.5 shrink-0">
+          {isLoading && (
+            <div
+              role="status"
+              className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-xs text-slate-300"
+            >
+              <Loader2 className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
+              <span>Loading your saved model settings...</span>
+            </div>
+          )}
+
           {loadError && (
             <div
               role="alert"
@@ -595,7 +622,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={handleResetDefaults}
-              disabled={isSaving || models.length === 0 || Boolean(loadError)}
+              disabled={isSaving || isLoading || models.length === 0 || Boolean(loadError)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 cursor-pointer disabled:opacity-50"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -617,7 +644,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={() => void handleSave()}
-                disabled={!enabledSummary.isValid || isSaving || models.length === 0 || Boolean(loadError)}
+                disabled={!enabledSummary.isValid || isSaving || isLoading || models.length === 0 || Boolean(loadError)}
                 className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSaving ? (

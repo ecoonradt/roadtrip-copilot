@@ -1,9 +1,11 @@
 # ADR-0013: Per-User Spend Tracking & Provider-Neutral AI Spend Seam
 
 * **Date:** 2026-11-01
-* **Status:** Accepted
+* **Status:** Accepted (Bedrock pricing mechanism partially superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md))
 * **Deciders:** Eric, Antigravity
 * **Related Work Package:** [`WP-04.5`](../plan/active/WP-04.5-user-spend-tracking.md)
+
+> **Partial supersession:** [ADR-0014](0014-openrouter-unified-ai-gateway.md) retires Amazon Bedrock and its weekly pricing S3 cache, EventBridge Lambda, CloudWatch/SNS `ALERT_EMAIL` alarm, and `npm run refresh:pricing` in favor of `OpenRouterHarnessAdapter` reporting OpenRouter's direct per-call `usage.cost`. The provider-neutral `onUsage` callback seam on `AiHarnessAdapter`, external tool/AWS infra list-rate constants, atomic `users/{email}/spend.json` ledger, and inspection endpoints remain active unchanged.
 
 ---
 

@@ -727,5 +727,90 @@ describe('OpenRouterHarnessAdapter', () => {
       expect(catalog.defaultCopywriterModelId).toBe('vendor/model-0');
       expect(catalog.defaultScoutModelId).toBe('vendor/model-1');
     });
+
+    it('isolates pathological usage.cost (>= 1e21) without failing the completion', async () => {
+      const usageEvents: AiUsageEvent[] = [];
+      const adapter = new OpenRouterHarnessAdapter({
+        apiKey: 'sk-or-v1-test',
+        fetchImpl: vi.fn().mockResolvedValue(
+          makeJsonResponse({
+            choices: [{ finish_reason: 'stop', message: { content: 'Valid output' } }],
+            usage: { prompt_tokens: 15, completion_tokens: 8, cost: 1e21 },
+          })
+        ) as unknown as typeof fetch,
+      });
+
+      const out = await adapter.generate('Prompt', {
+        onUsage: (u) => {
+          usageEvents.push(u);
+        },
+      });
+      expect(out).toBe('Valid output');
+      expect(usageEvents).toEqual([
+        expect.objectContaining({
+          usageComplete: false,
+          costNanos: 0,
+        }),
+      ]);
+    });
+
+    it('handles repeated tool function.name across SSE chunks, malformed tool JSON args, and mid-stream errors', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          makeSseResponse([
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tc_1","function":{"name":"lookup","arguments":"{\\"q\\":\\"ca"}}]}}]}\n\n',
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"lookup","arguments":"fe\\"}"}}]}}]}\n\n',
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"tc_bad","function":{"name":"lookup","arguments":"{not-json"}}]}}]}\n\n',
+            'data: {"choices":[{"finish_reason":"tool_calls","delta":{}}]}\n\n',
+            'data: {"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":10,"cost":0.0001}}\n\n',
+            'data: [DONE]\n\n',
+          ])
+        )
+        .mockResolvedValueOnce(
+          makeSseResponse([
+            'data: {"choices":[{"delta":{"content":"Recovered after tool feedback."}}]}\n\n',
+            'data: {"choices":[{"finish_reason":"stop","delta":{}}]}\n\n',
+            'data: {"choices":[],"usage":{"prompt_tokens":40,"completion_tokens":8,"cost":0.0001}}\n\n',
+            'data: [DONE]\n\n',
+          ])
+        );
+
+      const dispatcher = vi.fn().mockResolvedValue({ ok: true });
+      const adapter = new OpenRouterHarnessAdapter({
+        apiKey: 'sk-or-v1-test',
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      });
+
+      const res = await adapter.generateStreamWithTools(
+        'Test',
+        [{ name: 'lookup', description: 'Lookup', inputSchema: { type: 'object', properties: {} } }],
+        dispatcher,
+        () => {}
+      );
+      expect(res.text).toBe('Recovered after tool feedback.');
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(dispatcher).toHaveBeenCalledWith('lookup', { q: 'cafe' });
+
+      // Mid-stream parsed error cancels reader and rejects
+      const cancelSpy = vi.fn().mockResolvedValue(undefined);
+      const errStream = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.enqueue(new TextEncoder().encode('data: {"error":{"message":"Provider overloaded"}}\n\n'));
+        },
+        cancel: cancelSpy,
+      });
+      const errAdapter = new OpenRouterHarnessAdapter({
+        apiKey: 'sk-or-v1-test',
+        fetchImpl: vi.fn().mockResolvedValue(
+          new Response(errStream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+        ) as unknown as typeof fetch,
+      });
+
+      await expect(
+        errAdapter.generateStreamWithTools('Test', [], vi.fn(), () => {})
+      ).rejects.toThrow('Provider overloaded');
+      expect(cancelSpy).toHaveBeenCalled();
+    });
   });
 });
