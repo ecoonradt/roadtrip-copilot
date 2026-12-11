@@ -10,9 +10,9 @@ import {
   isValidGooglePlaceId,
 } from './scoutService.js';
 import { AiService, type AiHarnessAdapter } from '../ai/aiService.js';
-import { AwsBedrockHarnessAdapter, sanitizeBedrockResponse } from '../ai/bedrock/bedrockService.js';
+import { OpenRouterHarnessAdapter } from '../ai/openrouter/openrouterService.js';
+import { sanitizeModelResponse } from '../ai/toolHelpers.js';
 import { MalformedAiResponseError } from '../ai/schemaParser.js';
-import type { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import { vi } from 'vitest';
 import { createApp } from '../../app.js';
 import type { ToolDeclaration, GenerateStreamWithToolsResult, AiModelOption } from '../../types/ai.js';
@@ -147,10 +147,10 @@ describe('Route Scout Service & Prompts', () => {
       expect(domainPrompt).toContain('[Route Anchor]');
     });
 
-    it('AwsBedrockHarnessAdapter leaves domain prompt clean without Antigravity noise', () => {
-      const bedrock = new AwsBedrockHarnessAdapter({ available: false });
+    it('OpenRouterHarnessAdapter leaves domain prompt clean without Antigravity noise', () => {
+      const openrouter = new OpenRouterHarnessAdapter({ available: false });
       const domainPrompt = 'Test domain prompt content';
-      const decorated = bedrock.decorateScoutPrompt(domainPrompt);
+      const decorated = openrouter.decorateScoutPrompt(domainPrompt);
 
       expect(decorated).toBe(domainPrompt);
       expect(decorated).not.toContain('CRITICAL OPERATIONAL HARNESS DIRECTIVES');
@@ -560,7 +560,7 @@ My top recommendation is Red Rock Park, situated just about 6 miles east of Gall
 
 I have framed this as a candidate update below to convert your focused Gallup fuel waypoint into a 35-minute scenic lunch and restroom stop.`;
 
-      const cleaned = sanitizeBedrockResponse(dirtyOutput);
+      const cleaned = sanitizeModelResponse(dirtyOutput);
       expect(cleaned).not.toContain('Wait for the background task to complete');
       expect(cleaned).not.toContain('I have framed this as a candidate update below');
       expect(cleaned).toContain('That makes total sense.');
@@ -595,20 +595,19 @@ I have framed this as a candidate update below to convert your focused Gallup fu
     it('chat throws loud error when engine fails rather than returning silent template', async () => {
       const mockModels: AiModelOption[] = [
         {
-          id: 'us.moonshotai.kimi-k3',
-          name: 'Moonshot Kimi K3',
-          provider: 'Moonshot AI',
-          description: 'Flagship 2.8T MoE corridor & agentic reasoning engine (1M context)',
+          id: 'google/gemini-4-hydrogen',
+          name: 'Gemini 4 Hydrogen',
+          provider: 'Google',
+          description: 'Mid-tier corridor & agentic reasoning engine (1M context)',
           role: 'both',
         },
       ];
-      const mockBedrock = new AwsBedrockHarnessAdapter({
+      const mockOpenRouter = new OpenRouterHarnessAdapter({
+        apiKey: 'sk-or-v1-test',
         availableModels: mockModels,
-        client: {
-          send: vi.fn().mockRejectedValue(new Error('Bedrock connection timeout')),
-        } as unknown as BedrockRuntimeClient,
+        fetchImpl: vi.fn().mockRejectedValue(new Error('OpenRouter connection timeout')) as unknown as typeof fetch,
       });
-      const aiService = new AiService({ adapters: [mockBedrock] });
+      const aiService = new AiService({ adapters: [mockOpenRouter] });
       const scout = new ScoutService(aiService);
       await expect(
         scout.chat(
@@ -617,9 +616,9 @@ I have framed this as a candidate update below to convert your focused Gallup fu
             messages: [{ role: 'user', content: 'hello' }],
             tripContext: sampleTripContext,
           },
-          { preferredEngine: 'bedrock' }
+          { preferredEngine: 'openrouter' }
         )
-      ).rejects.toThrow(/Bedrock connection timeout/);
+      ).rejects.toThrow(/OpenRouter connection timeout/);
     });
   });
 
@@ -639,7 +638,7 @@ I have framed this as a candidate update below to convert your focused Gallup fu
   describe('Route Scout HTTP API Routes', () => {
     function createScoutApp() {
       const adapter: AiHarnessAdapter = {
-        id: 'bedrock',
+        id: 'openrouter',
         name: 'Test Provider',
         isAvailable: async () => true,
         generate: async () => 'Day 2 looks well paced. Consider a lunch stop in Gallup.',
@@ -685,7 +684,7 @@ I have framed this as a candidate update below to convert your focused Gallup fu
       expect(data).toHaveProperty('reply');
       expect(data).toHaveProperty('suggestions');
       expect(data).toHaveProperty('sessionId');
-      expect(data.engine).toBe('bedrock');
+      expect(data.engine).toBe('openrouter');
     });
 
     it('POST /api/ai/scout/chat rejects invalid payload with 400', async () => {
@@ -717,7 +716,7 @@ I have framed this as a candidate update below to convert your focused Gallup fu
 
     it('POST /api/ai/scout/chat returns 502 when the provider returns an empty reply', async () => {
       const emptyAdapter: AiHarnessAdapter = {
-        id: 'bedrock',
+        id: 'openrouter',
         name: 'Test Provider',
         isAvailable: async () => true,
         generate: async () => '   ',
@@ -788,7 +787,7 @@ I have framed this as a candidate update below to convert your focused Gallup fu
       expect(response.statusCode).toBe(200);
       const data = response.json();
       expect(data.reply).toBeTruthy();
-      expect(data.engine).toBe('bedrock');
+      expect(data.engine).toBe('openrouter');
     });
 
     it('POST /api/ai/scout/chat/stream streams SSE events with delta and done', async () => {

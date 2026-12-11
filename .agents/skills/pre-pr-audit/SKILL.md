@@ -23,7 +23,7 @@ Audit every changed file against these recurring failure modes:
    - CDK Lambda functions use current, non-deprecated runtimes (aligned with Node 24 LTS / active AWS support) and emit zero deprecation warnings during synth/tests.
    - CDK `NodejsFunction` bundles avoid `import.meta.url` (CJS-safe) and don't accidentally pull heavy dependencies like Fastify into standalone Lambdas.
 4. **Zero Silent Fallbacks (`AGENTS.md` Rule 12):**
-   No `catch` block swallows Bedrock, OSRM, Google Places, Brave Search, S3, or OIDC failures to return mock content, fallback routes, or `$0` metered records. Invalid inputs fail with `400`; upstream/config failures bubble loudly (`502`/`503`).
+   No `catch` block swallows OpenRouter, OSRM, Google Places, Brave Search, S3, or OIDC failures to return mock content, fallback routes, or `$0` metered records. Invalid inputs fail with `400`; upstream/config failures bubble loudly (`502`/`503`).
 5. **Async Races, Stream/Timer Leaks & Error Isolation:**
    - React async effects/handlers guard post-`await` state updates with `signal.aborted` or monotonic revision counters.
    - SSE and streaming routes clear `setInterval`/timeouts in both `finally` and `reply.raw.on('close')`, and cap tool loops (`MAX_TOOL_ITERATIONS`).

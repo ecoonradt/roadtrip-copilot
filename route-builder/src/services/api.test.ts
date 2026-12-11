@@ -65,7 +65,7 @@ describe('Client SSE Parser (chatWithScoutStream)', () => {
         );
         controller.enqueue(
           encoder.encode(
-            'event: done\ndata: {"reply":"Found Maverik at exit 285.","suggestions":[],"sessionId":"s_test_123","engine":"bedrock","modelId":"us.moonshotai.kimi-k3"}\n\n'
+            'event: done\ndata: {"reply":"Found Maverik at exit 285.","suggestions":[],"sessionId":"s_test_123","engine":"openrouter","modelId":"google/gemini-4-hydrogen"}\n\n'
           )
         );
         controller.close();
@@ -97,8 +97,8 @@ describe('Client SSE Parser (chatWithScoutStream)', () => {
       reply: 'Found Maverik at exit 285.',
       suggestions: [],
       sessionId: 's_test_123',
-      engine: 'bedrock',
-      modelId: 'us.moonshotai.kimi-k3',
+      engine: 'openrouter',
+      modelId: 'google/gemini-4-hydrogen',
     });
 
     expect(onEvent).toHaveBeenCalledTimes(3);
@@ -123,9 +123,9 @@ describe('Client SSE Parser (chatWithScoutStream)', () => {
         new Response(
           JSON.stringify({
             available: false,
-            engine: 'bedrock',
-            providerName: 'Amazon Bedrock',
-            message: 'Bedrock pricing catalog not found in S3 (s3://bucket/pricing/bedrock-us-east-2.json).',
+            engine: 'openrouter',
+            providerName: 'OpenRouter',
+            message: 'OpenRouter model catalog request failed with HTTP 503.',
           }),
           {
             status: 503,
@@ -137,9 +137,9 @@ describe('Client SSE Parser (chatWithScoutStream)', () => {
 
     const status = await fetchAiStatus();
     expect(status.available).toBe(false);
-    expect(status.engine).toBe('bedrock');
-    expect(status.providerName).toBe('Amazon Bedrock');
-    expect(status.message).toContain('Bedrock pricing catalog not found in S3');
+    expect(status.engine).toBe('openrouter');
+    expect(status.providerName).toBe('OpenRouter');
+    expect(status.message).toContain('OpenRouter model catalog');
 
     vi.stubGlobal(
       'fetch',

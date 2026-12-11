@@ -43,6 +43,7 @@ interface TimelineSidebarProps {
   aiModels?: AiModelOption[];
   selectedModelId?: string;
   onSelectModel?: (modelId: string) => void;
+  onOpenSettings?: () => void;
 }
 
 const STOP_TYPE_OPTIONS: Array<{ value: WaypointType; label: string }> = [
@@ -78,6 +79,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
   aiModels,
   selectedModelId,
   onSelectModel,
+  onOpenSettings,
 }) => {
   // Resizable sidebar width with localStorage persistence
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -1073,6 +1075,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
           aiModels={aiModels}
           selectedModelId={selectedModelId}
           onSelectModel={onSelectModel}
+          onOpenSettings={onOpenSettings}
         />
       )}
     </aside>

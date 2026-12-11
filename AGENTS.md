@@ -14,7 +14,7 @@
 * **C. Android Auto Heads-Up Notifications:** Dispatches high-priority `NotificationCompat.MessagingStyle` heads-up cards over Google Maps using a stable notification ID (`2000`) and conversation identity (`setShortcutId("copilot_alerts")`). Alerts auto-dismiss via speech completion grace period, car session open, or driver action. (See [`docs/reference/android_auto_multitasking_architecture.md`](docs/reference/android_auto_multitasking_architecture.md)).
 * **D. Pace & Schedule Telemetry Engine:** Calculates dynamic ahead/behind schedule deltas relative to planned waypoint milestones, supporting both fixed ISO-dated itineraries and relative ad-hoc routes. Locks in-transit telemetry to confirmed milestones to eliminate parked departure errors.
 * **E. 100% Offline Resilience:** Operates with zero network dependency during drives. GPS satellite reception, local Haversine proximity calculations, on-device JSON itineraries, and local offline TextToSpeech run completely offline.
-* **F. Route Builder Web Studio (`route-builder/`):** Full-stack authoring studio (Fastify backend on `:3001`, React frontend on `:5173`). Features OSRM routing proxies, timeline schedule cascading, multi-stop Google Maps chunking, AI alert generation, Route Scout co-pilot powered by Amazon Bedrock `Converse`/`ConverseStream` with configurable multi-vendor model selection (`us.moonshotai.kimi-k3` & `us.amazon.nova-2-lite-v1:0` defaults) and an 8-tool discovery, deterministic domain grounding, and structured suggestion library (`scoutTools.ts`), stateless dual-mode Google OIDC authentication (`HTTP-Only` web cookies + Android Bearer JWTs with `ALLOWED_EMAILS` allowlist gating and local dev bypass), and atomic Amazon S3 / local filesystem itinerary persistence with ETag concurrency safety. Governed by [`route-builder/AGENTS.md`](route-builder/AGENTS.md).
+* **F. Route Builder Web Studio (`route-builder/`):** Full-stack authoring studio (Fastify backend on `:3001`, React frontend on `:5173`). Features OSRM routing proxies, timeline schedule cascading, multi-stop Google Maps chunking, AI alert generation, Route Scout co-pilot powered by OpenRouter (`OpenRouterHarnessAdapter` with `google/gemini-4-hydrogen` & `anthropic/claude-haiku-5.5` defaults, per-user Settings model curation via `/api/settings`, and an 8-tool discovery, deterministic domain grounding, and structured suggestion library in `scoutTools.ts`), stateless dual-mode Google OIDC authentication (`HTTP-Only` web cookies + Android Bearer JWTs with `ALLOWED_EMAILS` allowlist gating and local dev bypass), and atomic Amazon S3 / local filesystem itinerary & settings persistence with ETag concurrency safety. Governed by [`route-builder/AGENTS.md`](route-builder/AGENTS.md).
 
 ---
 
@@ -30,7 +30,8 @@ The canonical repository directory layout and architectural component map is mai
 * **Android SDK:** Installed at `$ANDROID_HOME` or OS default (Linux: `$HOME/Android/Sdk`, macOS: `~/Library/Android/sdk`, Windows: `%LOCALAPPDATA%\Android\Sdk`).
 * **ADB:** Available in system PATH (`adb devices`).
 * **Node.js & npm:** Node 24 LTS (`>=24`, standardized across CI, Docker, and AWS Lambda) and npm v10+.
-* **AWS CLI / Credentials:** Configured AWS credentials with Amazon Bedrock access in `us-east-2` (production uses the Lambda execution role; local development uses the ambient AWS credential chain).
+* **OpenRouter & Tool Keys (Optional for AI Features):** Set `OPENROUTER_API_KEY` (and optional `GOOGLE_PLACES_API_KEY`, `BRAVE_SEARCH_API_KEY`) in `route-builder/.env` for local AI features; production resolves them from AWS SSM Parameter Store (`SecureString` under `/roadtrip-copilot/*`).
+* **AWS CLI / Credentials (For Cloud Infrastructure / S3):** Configured AWS credentials in `us-east-2` for CDK deployment and cloud verification.
 
 ### Android Native Commands
 * **Build Debug APK:**
@@ -63,11 +64,6 @@ The canonical repository directory layout and architectural component map is mai
   ```bash
   cd route-builder && npm run dev
   ```
-* **Seed Local Bedrock Pricing Cache (Required for Local AI Features):**
-  ```bash
-  cd route-builder && npm run refresh:pricing
-  ```
-  Populates `itineraries/.spend/pricing/bedrock-us-east-2.json` via local AWS credentials (`us-east-2`) and optional `route-builder/.env` (`GOOGLE_PLACES_API_KEY`, `BRAVE_SEARCH_API_KEY`); without it, local AI endpoints fail loudly with `HTTP 503`.
 * **Compile TypeScript & Production Build:**
   ```bash
   cd route-builder && npm run build
@@ -106,7 +102,7 @@ The canonical repository directory layout and architectural component map is mai
   ```bash
   ./scripts/deploy_cloud.sh
   ```
-  Deploys the full serverless stack to the project's assigned AWS Region: builds the web studio, runs `cdk deploy`, syncs the S3 static hosting bucket, invalidates CloudFront cache, and verifies deployment via `/api/health` live HTTP smoke check. Set optional `ALERT_EMAIL` (or GitHub Actions variable `vars.ALERT_EMAIL`) to subscribe an email address to `PricingRefreshAlertTopic` (requires clicking the SNS confirmation email; if unset, the CloudWatch failure alarm still triggers, but no email notifications are sent).
+  Deploys the full serverless stack to the project's assigned AWS Region: builds the web studio, runs `cdk deploy`, syncs the S3 static hosting bucket, invalidates CloudFront cache, and verifies deployment via `/api/health` live HTTP smoke check.
 
 ---
 
@@ -122,12 +118,12 @@ The canonical repository directory layout and architectural component map is mai
 9. **Maintain Directory Layout:** Whenever adding, removing, or relocating core classes, services, or architecture files, update the Directory Layout in [`docs/reference/directory-layout.md`](docs/reference/directory-layout.md) so that developers and agents can quickly navigate the codebase without scanning the entire tree.
 10. **Preserve Route Scout Prompt Purity:** Keep `buildScoutDomainPrompt` strictly domain-focused. Never leak harness-specific tool bans, terminal commands, or background task mechanics into the domain prompt. Implement all harness capabilities, tool allowlists, and response cleaning via the `AiHarnessAdapter` seam (`decorateScoutPrompt` and `sanitizeResponse`).
 11. **Adhere to the Project & Task Working Models (Section 6):** Work directly with the developer by default using thin vertical slices and author checkpoints; use native or harness-specific orchestration only when explicitly chosen. For major initiatives in `docs/projects/`, never modify code without an active Work Package, record tactical discoveries in the active Work Package, and reserve ADRs (`decisions/`) strictly for lasting architectural pivots.
-12. **No Silent Fallbacks or Mock Degradation:** Silent fallbacks (such as catching a failure in an external service or cloud API like Amazon Bedrock, OSRM, or Google OIDC and silently falling back to mock templates, client-side mocks, or local CLI tools) are strictly forbidden. Silent fallbacks mask critical operational failures, break in cloud environments, and circumvent proper error handling. Any failure in external APIs or internal dependencies must fail loudly, transparently, and deterministically with accurate HTTP status codes and clear error messages surfaced to the caller and UI. **Silent fallbacks are almost always wrong. Always check with the user and obtain explicit approval before designing or implementing any fallback mechanism.**
+12. **No Silent Fallbacks or Mock Degradation:** Silent fallbacks (such as catching a failure in an external service or cloud API like OpenRouter, OSRM, S3, or Google OIDC and silently falling back to mock templates, client-side mocks, or local CLI tools) are strictly forbidden. Silent fallbacks mask critical operational failures, break in cloud environments, and circumvent proper error handling. Any failure in external APIs or internal dependencies must fail loudly, transparently, and deterministically with accurate HTTP status codes and clear error messages surfaced to the caller and UI. **Silent fallbacks are almost always wrong. Always check with the user and obtain explicit approval before designing or implementing any fallback mechanism.**
 13. **Strict ADR Discipline, In-Place Updates & Timeless Documentation:**
     * **No Unnecessary ADRs:** Reserve ADRs (`decisions/`) strictly for high-level, lasting system-architecture decisions. Module-level algorithms, API payload quirks, and step-level implementation details belong in the active Work Package (`WP-XX`) and code comments—never in a new ADR unless system architecture changes (and only with user alignment).
     * **Update In-Place (No Meta-History):** While a milestone or decision is in flight, update docs, plans, and ADRs in place. Never append chronological `"Amendment (date)..."` blocks, `"Supersedes earlier draft"` notes, or stories of prior attempts and review rounds.
     * **No Ephemeral Process References in Durable Files:** Permanent docs (`AGENTS.md`, `README.md`, Tier-1 blueprints, `DECISIONS.md`, `decisions/*.md`) and source code comments must describe timeless system state—**never reference milestone IDs (`M4.5`), work-package step numbers (`Step 1`, `Step 2`), or review gates (`Gate 1`, `Gate 2A/2B`) outside `ROADMAP.md` and `plan/active/WP-*.md`**.
-14. **Never Invoke Paid AI Inference Without Explicit Instruction:** Never run live Amazon Bedrock inference (`Converse`, `ConverseStream`, `InvokeModel*`) or paid AI/grounding endpoints during status checks, exploration, or testing unless the user explicitly instructs you to do so. Use free read-only metadata APIs and fixture-backed unit tests instead.
+14. **Never Invoke Paid AI Inference Without Explicit Instruction:** Never run live OpenRouter inference or paid AI/grounding endpoints during status checks, exploration, or testing unless the user explicitly instructs you to do so. Use free read-only metadata APIs and fixture-backed unit tests instead.
 
 ---
 
@@ -160,7 +156,7 @@ Direct single-agent collaboration is the **default** across the repository; mult
 
 ### D. Session Lifecycle
 1. **Kickoff & Live Status Checks:** read `DECISIONS.md`, `plan/ROADMAP.md`, and the active Work Package. If `plan/active/` is empty, author
-   `ROADMAP.md` and the next WP (organized into thin vertical slices aligned with the author) before touching code. When reporting project/cloud status or verifying live AWS prerequisites (stack `RoadtripCopilotCloudStack`, S3 `pricing/bedrock-us-east-2.json` and `users/*` objects, Bedrock `us-east-2` metadata, CloudWatch alarms), run **read-only metadata checks** against live AWS rather than relying solely on static docs—preferring `aws-mcp` (`aws___run_script`) when available and falling back to the authenticated `aws` CLI if not—and never invoke paid Bedrock inference (Rule 14). Confirm scope with the user, then begin.
+   `ROADMAP.md` and the next WP (organized into thin vertical slices aligned with the author) before touching code. When reporting project/cloud status or verifying live AWS prerequisites (stack `RoadtripCopilotCloudStack`, S3 `users/*` objects, SSM `/roadtrip-copilot/*` metadata), run **read-only metadata checks** against live AWS rather than relying solely on static docs—preferring `aws-mcp` (`aws___run_script`) when available and falling back to the authenticated `aws` CLI if not—and never invoke paid AI inference (Rule 14). Confirm scope with the user, then begin.
 2. **In-flight:** present a concise Slice Brief before multi-file edits, implement directly (or via opt-in orchestration), verify real wiring and unhappy-path tests, and log tactical discoveries in the active WP (Rule 13).
 3. **Wrap-up:** perform the Pre-PR Diff Audit, run `./scripts/ci_check.sh` and `npm run test:browser`, sync living docs, update the WP handoff log, and archive the WP once its Definition of Done is verified.
 
@@ -180,7 +176,7 @@ Where this guidance conflicts with the project's own instructions, the project's
 ## Architectural & Regional Guardrails:
 
 - **Primary Region (`us-east-2`):**
-  - All Regional resources (Lambda functions, S3 app data buckets, Systems Manager parameters, Bedrock inference) MUST target `us-east-2`.
+  - All Regional resources (Lambda functions, S3 app data buckets, Systems Manager parameters) MUST target `us-east-2`.
   - CloudFront is a global service configured via `us-east-1` distribution management, with Lambda Function URL origins pointing directly to `us-east-2`.
   - Co-locating resources in `us-east-2` minimizes invocation latency, prevents cross-Region data egress fees, and maintains straightforward observability.
 - **Strict $0 Idle Cost Discipline:**
@@ -188,7 +184,7 @@ Where this guidance conflicts with the project's own instructions, the project's
     - AWS Lambda: On-demand execution only (zero provisioned concurrency).
     - Lambda Function URLs: Used directly behind CloudFront with zero API Gateway hourly base fees.
     - Amazon S3: Pay-per-storage only (zero provisioned capacity).
-    - Amazon Bedrock: Serverless on-demand token inference only (zero provisioned throughput units).
+    - OpenRouter AI Gateway: On-demand pay-per-token inference only (zero monthly platform base fee).
     - AWS Systems Manager Parameter Store: Standard `SecureString` parameters (zero monthly secret base fees).
   - Never introduce fixed-cost idle infrastructure (e.g. NAT Gateways, Application Load Balancers, or provisioned databases).
 - **Billing & Cost Monitoring:**

@@ -9,7 +9,7 @@ import type {
 } from '../../types/scout.js';
 import type { AiConversationMessage, ToolDeclaration } from '../../types/ai.js';
 import type { GenerationOptions, AiHarnessAdapter } from '../ai/aiService.js';
-import { AiService } from '../ai/aiService.js';
+import { AiService, ProviderUnavailableError } from '../ai/aiService.js';
 import { createDefaultAiService } from '../ai/aiRegistry.js';
 import { MalformedAiResponseError } from '../ai/schemaParser.js';
 import { isValidGooglePlaceId, validateScoutPlaceId } from './placeId.js';
@@ -612,6 +612,10 @@ export class ScoutService {
     return this.aiService.getAdapterFor(preferredEngine);
   }
 
+  async assertAvailable(preferredEngine?: string, apiKey?: string): Promise<void> {
+    await this.aiService.assertAvailable(preferredEngine, apiKey);
+  }
+
   /**
    * Executes a multi-turn chat interaction with Route Scout.
    */
@@ -621,7 +625,7 @@ export class ScoutService {
     const adapter = this.aiService.getAdapterFor(preferredEngine);
 
     if (!(await adapter.isAvailable(options.apiKey))) {
-      throw new Error(`${adapter.name} is currently unavailable.`);
+      throw new ProviderUnavailableError(`${adapter.name} is currently unavailable.`);
     }
 
     const activeModelId = await this.resolveModelId(effectiveModelId, preferredEngine);
@@ -721,7 +725,7 @@ export class ScoutService {
     const adapter = this.aiService.getAdapterFor(preferredEngine);
 
     if (!(await adapter.isAvailable(options.apiKey))) {
-      throw new Error(`${adapter.name} is currently unavailable.`);
+      throw new ProviderUnavailableError(`${adapter.name} is currently unavailable.`);
     }
 
     if (!adapter.generateStreamWithTools) {

@@ -45,6 +45,16 @@ export class UnknownAiProviderError extends Error {
   }
 }
 
+/** Raised when the selected AI provider is unavailable or unconfigured (HTTP 503). */
+export class ProviderUnavailableError extends Error {
+  readonly statusCode = 503;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProviderUnavailableError';
+  }
+}
+
 /**
  * Provider adapter contract for an AI backend.
  *
@@ -73,6 +83,7 @@ export interface AiHarnessAdapter {
     models: AiModelOption[];
     defaultScoutModelId: string;
     defaultCopywriterModelId: string;
+    defaultEnabledModelIds?: string[];
   };
   /** Applies provider-specific harness directives to the pure domain prompt. */
   decorateScoutPrompt(domainPrompt: string): string;
@@ -244,6 +255,9 @@ export class AiService {
         models,
         defaultScoutModelId: catalog.defaultScoutModelId,
         defaultCopywriterModelId: catalog.defaultCopywriterModelId,
+        ...(catalog.defaultEnabledModelIds
+          ? { defaultEnabledModelIds: catalog.defaultEnabledModelIds }
+          : {}),
       };
     } catch (err: unknown) {
       const detail = err instanceof Error ? err.message : String(err);
@@ -255,6 +269,17 @@ export class AiService {
         message: `${adapter.name} model availability check failed: ${detail}`,
         ...(statusCode !== undefined ? { statusCode } : {}),
       };
+    }
+  }
+
+  /**
+   * Ensures the resolved provider adapter is currently available (credentials present and active).
+   * Throws ProviderUnavailableError (503) when unavailable.
+   */
+  async assertAvailable(preferredEngine?: string, apiKey?: string): Promise<void> {
+    const adapter = this.getAdapterFor(preferredEngine);
+    if (!(await adapter.isAvailable(apiKey))) {
+      throw new ProviderUnavailableError(`${adapter.name} is currently unavailable.`);
     }
   }
 
@@ -272,7 +297,7 @@ export class AiService {
 
     const adapter = this.getAdapterFor(options.preferredEngine);
     if (!(await adapter.isAvailable(options.apiKey))) {
-      throw new Error(`${adapter.name} is currently unavailable.`);
+      throw new ProviderUnavailableError(`${adapter.name} is currently unavailable.`);
     }
 
     const validatedModelId = await this.resolveModelId(options.modelId, 'copywriter', options.preferredEngine);
@@ -309,7 +334,7 @@ export class AiService {
 
     const adapter = this.getAdapterFor(options.preferredEngine);
     if (!(await adapter.isAvailable(options.apiKey))) {
-      throw new Error(`${adapter.name} is currently unavailable.`);
+      throw new ProviderUnavailableError(`${adapter.name} is currently unavailable.`);
     }
 
     const validatedModelId = await this.resolveModelId(options.modelId, 'copywriter', options.preferredEngine);
@@ -347,7 +372,7 @@ export class AiService {
 
     const adapter = this.getAdapterFor(options.preferredEngine);
     if (!(await adapter.isAvailable(options.apiKey))) {
-      throw new Error(`${adapter.name} is currently unavailable.`);
+      throw new ProviderUnavailableError(`${adapter.name} is currently unavailable.`);
     }
 
     const validatedModelId = await this.resolveModelId(options.modelId, 'copywriter', options.preferredEngine);

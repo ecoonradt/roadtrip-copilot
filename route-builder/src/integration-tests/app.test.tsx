@@ -1,6 +1,11 @@
-import { describe, it, expect } from 'vitest';
-import type { ReactTestInstance } from 'react-test-renderer';
-import { act, api, fixture, roadResponse, mountApp, header, sidebar, tabs, trip, mapClick, selectTrip, selectorProps, saved, exportProps, exported, points, stubWindowLocation } from '../test-helpers/testHarness';
+import React from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
+import { act, api, fixture, roadResponse, mountApp, header, sidebar, tabs, trip, mapClick, selectTrip, selectorProps, saved, exportProps, exported, points, stubWindowLocation, seedStorage } from '../test-helpers/testHarness';
+import type { AiModelOption } from '../types/ai';
+import type { UserSettings } from '../types/settings';
+import { TEST_MOCK_MODELS } from '../test-helpers/aiFixtures';
+import { SettingsModal } from '../components/SettingsModal';
 import { calculateTimelineCascade, detectTimezone, parseLocalToUtcEpoch } from '../engine/cascade';
 import { formatMultiDayItinerary, type SingleRouteItineraryV2 } from '../engine/export';
 import { parseItineraryJson, type ParsedTrip } from '../engine/itineraryParser';
@@ -936,5 +941,180 @@ describe('Scheduling acceptance workflows', () => {
     // Trip B and its edit MUST be retained!
     expect(trip(app).tripName).toBe('Trip B Edited During Delete');
     expect(trip(app).fileName).toBe('trip_b.json');
+  });
+});
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function scoutDrawerProps(app: ReactTestRenderer) {
+  return app.root.findByType('test-scout' as unknown as React.ComponentType<Record<string, unknown>>)
+    .props as {
+    aiModels?: AiModelOption[];
+    selectedModelId?: string;
+    onSelectModel?: (modelId: string) => void;
+  };
+}
+
+describe('AI model settings & selection lifecycle', () => {
+  it('preserves localStorage model selection across mount until fetchAiStatus resolves', async () => {
+    seedStorage({
+      copilot_scout_model_id: 'openai/gpt-6.2-sol',
+      copilot_copywriter_model_id: 'anthropic/claude-haiku-5.5',
+    });
+    const statusGate = createDeferred<{
+      available: boolean;
+      engine: string;
+      models: AiModelOption[];
+      defaultScoutModelId: string;
+      defaultCopywriterModelId: string;
+      defaultEnabledModelIds: string[];
+    }>();
+    api.fetchAiStatus.mockReturnValue(statusGate.promise);
+
+    const app = await mountApp();
+
+    // Before fetchAiStatus completes, localStorage must NOT have been wiped
+    expect(localStorage.getItem('copilot_scout_model_id')).toBe('openai/gpt-6.2-sol');
+
+    await act(async () => {
+      statusGate.resolve({
+        available: true,
+        engine: 'openrouter',
+        models: TEST_MOCK_MODELS,
+        defaultScoutModelId: 'google/gemini-4-hydrogen',
+        defaultCopywriterModelId: 'anthropic/claude-haiku-5.5',
+        defaultEnabledModelIds: [
+          'google/gemini-4-hydrogen',
+          'anthropic/claude-haiku-5.5',
+          'openai/gpt-6.2-sol',
+        ],
+      });
+    });
+
+    expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
+    expect(localStorage.getItem('copilot_scout_model_id')).toBe('openai/gpt-6.2-sol');
+  });
+
+  it('ignores stale GET /api/settings responses after newer PUT saves and clears state on logout', async () => {
+    const getSettingsGate = createDeferred<UserSettings>();
+    api.fetchAuthStatus.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      authorized: true,
+      user: { sub: 'u1', email: 'driver@example.com', name: 'Driver' },
+    });
+    api.fetchUserSettings.mockReturnValue(getSettingsGate.promise);
+    api.fetchAiStatus.mockResolvedValue({
+      available: true,
+      engine: 'openrouter',
+      models: TEST_MOCK_MODELS,
+      defaultScoutModelId: 'google/gemini-4-hydrogen',
+      defaultCopywriterModelId: 'anthropic/claude-haiku-5.5',
+      defaultEnabledModelIds: [
+        'google/gemini-4-hydrogen',
+        'anthropic/claude-haiku-5.5',
+        'openai/gpt-6.2-sol',
+      ],
+    });
+
+    const app = await mountApp();
+
+    // User immediately selects openai/gpt-6.2-sol via Scout picker before initial GET settles
+    await act(async () => {
+      scoutDrawerProps(app).onSelectModel?.('openai/gpt-6.2-sol');
+    });
+    expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
+
+    // Now stale initial GET resolves with an older scoutModelId -> must NOT clobber newer selection
+    await act(async () => {
+      getSettingsGate.resolve({
+        schemaVersion: 1,
+        updatedAt: '2026-12-10T00:00:00.000Z',
+        enabledModelIds: ['google/gemini-4-hydrogen', 'anthropic/claude-haiku-5.5', 'openai/gpt-6.2-sol'],
+        scoutModelId: 'google/gemini-4-hydrogen',
+        copywriterModelId: 'anthropic/claude-haiku-5.5',
+      });
+    });
+    expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
+
+    // Logging out invalidates pending fetches and clears persisted model IDs + settings
+    const secondSettingsGate = createDeferred<UserSettings>();
+    api.fetchUserSettings.mockReturnValue(secondSettingsGate.promise);
+    await act(async () => {
+      header(app).onOpenSettings?.();
+    });
+    await act(async () => {
+      await header(app).onLogout();
+    });
+
+    await act(async () => {
+      secondSettingsGate.resolve({
+        schemaVersion: 1,
+        updatedAt: '2026-12-11T00:00:00.000Z',
+        enabledModelIds: ['google/gemini-4-hydrogen'],
+        scoutModelId: 'google/gemini-4-hydrogen',
+        copywriterModelId: null,
+      });
+    });
+
+    expect(localStorage.getItem('copilot_scout_model_id')).toBeNull();
+    expect(localStorage.getItem('copilot_copywriter_model_id')).toBeNull();
+    expect(app.root.findAllByType(AuthGateScreen)).toHaveLength(1);
+  });
+
+  it('surfaces loadError when GET /api/settings fails and switches away when active model is disabled', async () => {
+    api.fetchUserSettings.mockRejectedValueOnce(new Error('Settings backend down'));
+    api.fetchAiStatus.mockResolvedValue({
+      available: true,
+      engine: 'openrouter',
+      models: TEST_MOCK_MODELS,
+      defaultScoutModelId: 'google/gemini-4-hydrogen',
+      defaultCopywriterModelId: 'anthropic/claude-haiku-5.5',
+      defaultEnabledModelIds: [
+        'google/gemini-4-hydrogen',
+        'anthropic/claude-haiku-5.5',
+        'x-ai/grok-4.7',
+      ],
+    });
+
+    const app = await mountApp();
+
+    // SettingsModal receives loadError so saving defaults over S3 is paused
+    expect(app.root.findByType(SettingsModal).props.loadError).toContain('Settings backend down');
+
+    // Retry succeeds with saved user settings selecting x-ai/grok-4.7
+    api.fetchUserSettings.mockResolvedValueOnce({
+      schemaVersion: 1,
+      updatedAt: '2026-12-11T00:00:00.000Z',
+      enabledModelIds: ['google/gemini-4-hydrogen', 'anthropic/claude-haiku-5.5', 'x-ai/grok-4.7'],
+      scoutModelId: 'x-ai/grok-4.7',
+      copywriterModelId: 'anthropic/claude-haiku-5.5',
+    });
+    await act(async () => {
+      app.root.findByType(SettingsModal).props.onRetryLoad?.();
+    });
+    expect(app.root.findByType(SettingsModal).props.loadError).toBeNull();
+    expect(scoutDrawerProps(app).selectedModelId).toBe('x-ai/grok-4.7');
+
+    // Disable x-ai/grok-4.7 via SettingsModal save -> switches back to remaining eligible model
+    await act(async () => {
+      await app.root.findByType(SettingsModal).props.onSave([
+        'google/gemini-4-hydrogen',
+        'anthropic/claude-haiku-5.5',
+      ]);
+    });
+    expect(scoutDrawerProps(app).selectedModelId).toBe('google/gemini-4-hydrogen');
+    expect(scoutDrawerProps(app).aiModels?.map((m) => m.id)).toEqual([
+      'google/gemini-4-hydrogen',
+      'anthropic/claude-haiku-5.5',
+    ]);
   });
 });

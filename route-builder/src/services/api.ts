@@ -12,6 +12,7 @@ import type {
   ScoutStreamEvent,
 } from '../types/scout';
 import type { AuthStatusResponse } from '../types/auth';
+import type { UserSettings, UserSettingsUpdate } from '../types/settings';
 
 export type { AiStatusResult, AiModelOption } from '../types/ai';
 
@@ -495,4 +496,34 @@ export async function logoutAuth(): Promise<void> {
   if (!res.ok) {
     throw new Error(`Logout failed with status ${res.status}`);
   }
+}
+
+export async function fetchUserSettings(signal?: AbortSignal): Promise<UserSettings> {
+  const res = await fetch('/api/settings', {
+    credentials: 'same-origin',
+    signal,
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({ error: 'Failed to load settings' }))) as {
+      error?: string;
+    };
+    throw new Error(errorData.error || `Failed to load settings (HTTP ${res.status})`);
+  }
+  return (await res.json()) as UserSettings;
+}
+
+export async function saveUserSettings(update: UserSettingsUpdate): Promise<UserSettings> {
+  const res = await fetch('/api/settings', {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(update),
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({ error: 'Failed to save settings' }))) as {
+      error?: string;
+    };
+    throw new Error(errorData.error || `Failed to save settings (HTTP ${res.status})`);
+  }
+  return (await res.json()) as UserSettings;
 }

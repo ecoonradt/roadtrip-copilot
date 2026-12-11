@@ -35,6 +35,8 @@ const mockedApi = vi.hoisted(() => ({
   stageItinerary: vi.fn(),
   fetchAuthStatus: vi.fn(),
   logoutAuth: vi.fn(),
+  fetchUserSettings: vi.fn(),
+  saveUserSettings: vi.fn(),
 }));
 export const api = mockedApi;
 export const act = renderer.act;
@@ -158,6 +160,20 @@ beforeEach(() => {
   api.fetchRoute.mockImplementation((coords: Array<{ lat: number; lng: number }>) => Promise.resolve(roadResponse(coords.length === 4 ? [3600, 1800, 1200] : [3600, 1800])));
   api.fetchAiStatus.mockResolvedValue({ available: false });
   api.fetchAuthStatus.mockResolvedValue({ authEnabled: false, authenticated: true, authorized: true, user: null });
+  api.fetchUserSettings.mockResolvedValue({
+    schemaVersion: 1,
+    updatedAt: '',
+    enabledModelIds: null,
+    scoutModelId: null,
+    copywriterModelId: null,
+  });
+  api.saveUserSettings.mockImplementation(async (patch: Record<string, unknown>) => ({
+    schemaVersion: 1,
+    updatedAt: '2026-12-11T00:00:00.000Z',
+    enabledModelIds: (patch.enabledModelIds as string[] | null | undefined) ?? null,
+    scoutModelId: (patch.scoutModelId as string | null | undefined) ?? null,
+    copywriterModelId: (patch.copywriterModelId as string | null | undefined) ?? null,
+  }));
   api.logoutAuth.mockResolvedValue(undefined);
   api.saveItinerary.mockResolvedValue({ success: true, fileName: 'test.json' });
   api.stageItinerary.mockResolvedValue({ downloadUrl: 'http://localhost:3001/test.json' });

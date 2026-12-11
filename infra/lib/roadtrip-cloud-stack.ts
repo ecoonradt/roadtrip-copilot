@@ -4,16 +4,10 @@ import * as cdk from 'aws-cdk-lib';
 import {
   aws_cloudfront as cloudfront,
   aws_cloudfront_origins as origins,
-  aws_cloudwatch as cloudwatch,
-  aws_cloudwatch_actions as cloudwatch_actions,
   aws_iam as iam,
   aws_lambda as lambda,
   aws_lambda_nodejs as lambda_nodejs,
   aws_s3 as s3,
-  aws_scheduler as scheduler,
-  aws_scheduler_targets as scheduler_targets,
-  aws_sns as sns,
-  aws_sns_subscriptions as sns_subscriptions,
 } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 
@@ -36,23 +30,20 @@ export interface RoadtripCopilotCloudStackProps extends cdk.StackProps {
   googlePlacesApiKeySsmParam?: string;
   braveSearchApiKey?: string;
   braveSearchApiKeySsmParam?: string;
-  bedrockScoutModelId?: string;
-  bedrockCopywriterModelId?: string;
-  alertEmail?: string;
+  openRouterApiKey?: string;
+  openRouterApiKeySsmParam?: string;
+  openRouterScoutModelId?: string;
+  openRouterCopywriterModelId?: string;
 }
 
-export const DEFAULT_BEDROCK_SCOUT_MODEL_ID = 'us.moonshotai.kimi-k3';
-export const DEFAULT_BEDROCK_COPYWRITER_MODEL_ID = 'us.amazon.nova-2-lite-v1:0';
+export const DEFAULT_OPENROUTER_SCOUT_MODEL_ID = 'google/gemini-4-hydrogen';
+export const DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID = 'anthropic/claude-haiku-5.5';
 export const LAMBDA_WEB_ADAPTER_LAYER_VERSION = 30;
 
 export class RoadtripCopilotCloudStack extends cdk.Stack {
   public readonly staticSiteBucket: s3.Bucket;
   public readonly appDataBucket: s3.Bucket;
   public readonly fastifyApiFunction: lambda_nodejs.NodejsFunction;
-  public readonly refreshPricingFunction: lambda_nodejs.NodejsFunction;
-  public readonly refreshPricingSchedule: scheduler.Schedule;
-  public readonly pricingRefreshAlertTopic: sns.Topic;
-  public readonly pricingRefreshFailureAlarm: cloudwatch.Alarm;
   public readonly functionUrl: lambda.FunctionUrl;
   public readonly distribution: cloudfront.Distribution;
   public readonly apiForwardedHostFunction: cloudfront.Function;
@@ -70,6 +61,7 @@ export class RoadtripCopilotCloudStack extends cdk.Stack {
       originVerifySecretSsmParam: props?.originVerifySecretSsmParam,
       googlePlacesApiKeySsmParam: props?.googlePlacesApiKeySsmParam,
       braveSearchApiKeySsmParam: props?.braveSearchApiKeySsmParam,
+      openRouterApiKeySsmParam: props?.openRouterApiKeySsmParam,
     };
 
     for (const [propName, paramPath] of Object.entries(ssmProps)) {
@@ -164,8 +156,10 @@ export class RoadtripCopilotCloudStack extends cdk.Stack {
         GOOGLE_PLACES_API_KEY_SSM_PARAM: props?.googlePlacesApiKeySsmParam ?? '/roadtrip-copilot/google-places-api-key',
         BRAVE_SEARCH_API_KEY: props?.braveSearchApiKey ?? '',
         BRAVE_SEARCH_API_KEY_SSM_PARAM: props?.braveSearchApiKeySsmParam ?? '/roadtrip-copilot/brave-search-api-key',
-        BEDROCK_SCOUT_MODEL_ID: props?.bedrockScoutModelId || DEFAULT_BEDROCK_SCOUT_MODEL_ID,
-        BEDROCK_COPYWRITER_MODEL_ID: props?.bedrockCopywriterModelId || DEFAULT_BEDROCK_COPYWRITER_MODEL_ID,
+        OPENROUTER_API_KEY: props?.openRouterApiKey ?? '',
+        OPENROUTER_API_KEY_SSM_PARAM: props?.openRouterApiKeySsmParam ?? '/roadtrip-copilot/openrouter-api-key',
+        OPENROUTER_SCOUT_MODEL_ID: props?.openRouterScoutModelId || DEFAULT_OPENROUTER_SCOUT_MODEL_ID,
+        OPENROUTER_COPYWRITER_MODEL_ID: props?.openRouterCopywriterModelId || DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID,
       },
     });
 
@@ -198,126 +192,6 @@ export class RoadtripCopilotCloudStack extends cdk.Stack {
           },
         },
       }),
-    );
-
-    // Grant least-privilege Amazon Bedrock permissions for model invocation (ADR-0001, ADR-0010)
-    this.fastifyApiFunction.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
-        resources: [
-          `arn:${cdk.Aws.PARTITION}:bedrock:*::foundation-model/*`,
-          `arn:${cdk.Aws.PARTITION}:bedrock:*:${this.account}:inference-profile/*`,
-        ],
-      }),
-    );
-
-    // Read-only control-plane calls for dynamic model availability (ADR-0010, ADR-0011). These list/describe
-    // actions do not support resource-level scoping, so they are isolated from the invoke actions.
-    this.fastifyApiFunction.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: [
-          'bedrock:GetFoundationModelAvailability',
-          'bedrock:ListInferenceProfiles',
-          'bedrock:ListFoundationModels',
-        ],
-        resources: ['*'],
-      }),
-    );
-
-    // 3b. RefreshBedrockPricingFunction (Weekly Scheduled Standard Node.js Lambda, ADR-0013)
-    // Provisioned separately from FastifyApiFunction because FastifyApiFunction attaches
-    // the Lambda Web Adapter layer + exec wrapper for HTTP streaming on :3001.
-    this.refreshPricingFunction = new lambda_nodejs.NodejsFunction(
-      this,
-      'RefreshBedrockPricingFunction',
-      {
-        projectRoot: routeBuilderRoot,
-        depsLockFilePath: path.join(routeBuilderRoot, 'package-lock.json'),
-        entry: path.join(routeBuilderRoot, 'server/lambdas/refreshBedrockPricing/handler.ts'),
-        handler: 'handler',
-        runtime: lambda.Runtime.NODEJS_24_X,
-        architecture: lambda.Architecture.X86_64,
-        memorySize: 512,
-        timeout: cdk.Duration.seconds(60),
-        environment: {
-          NODE_ENV: 'production',
-          S3_STORAGE_BUCKET: this.appDataBucket.bucketName,
-          BEDROCK_SCOUT_MODEL_ID:
-            props?.bedrockScoutModelId || DEFAULT_BEDROCK_SCOUT_MODEL_ID,
-          BEDROCK_COPYWRITER_MODEL_ID:
-            props?.bedrockCopywriterModelId || DEFAULT_BEDROCK_COPYWRITER_MODEL_ID,
-        },
-        bundling: {
-          minify: true,
-          externalModules: [],
-        },
-      },
-    );
-
-    this.refreshPricingFunction.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['s3:GetObject', 's3:PutObject'],
-        resources: [`${this.appDataBucket.bucketArn}/pricing/*`],
-      }),
-    );
-
-    this.refreshPricingFunction.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['bedrock:ListFoundationModels', 'bedrock:ListInferenceProfiles'],
-        resources: ['*'],
-      }),
-    );
-
-    this.refreshPricingFunction.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ['pricing:GetProducts', 'pricing:DescribeServices'],
-        resources: ['*'],
-      }),
-    );
-
-    this.refreshPricingSchedule = new scheduler.Schedule(
-      this,
-      'RefreshBedrockPricingSchedule',
-      {
-        schedule: scheduler.ScheduleExpression.cron({
-          minute: '0',
-          hour: '6',
-          weekDay: 'MON',
-        }),
-        timeWindow: scheduler.TimeWindow.off(),
-        description: 'Weekly refresh of the Amazon Bedrock us-east-2 token pricing catalog in S3',
-        target: new scheduler_targets.LambdaInvoke(this.refreshPricingFunction, {
-          retryAttempts: 2,
-        }),
-      },
-    );
-
-    this.pricingRefreshAlertTopic = new sns.Topic(this, 'PricingRefreshAlertTopic', {
-      displayName: 'Roadtrip Co-Pilot Bedrock Pricing Refresh Alerts',
-    });
-    if (props?.alertEmail) {
-      this.pricingRefreshAlertTopic.addSubscription(
-        new sns_subscriptions.EmailSubscription(props.alertEmail),
-      );
-    }
-
-    this.pricingRefreshFailureAlarm = new cloudwatch.Alarm(
-      this,
-      'PricingRefreshFailureAlarm',
-      {
-        metric: this.refreshPricingFunction.metricErrors({
-          period: cdk.Duration.minutes(5),
-          statistic: 'Sum',
-        }),
-        threshold: 1,
-        evaluationPeriods: 1,
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-        alarmDescription:
-          'Alerts when the weekly Amazon Bedrock pricing catalog refresh Lambda fails',
-      },
-    );
-    this.pricingRefreshFailureAlarm.addAlarmAction(
-      new cloudwatch_actions.SnsAction(this.pricingRefreshAlertTopic),
     );
 
     // 4. CloudFront Functions
@@ -419,16 +293,6 @@ function handler(event) {
     new cdk.CfnOutput(this, 'LambdaFunctionUrl', {
       value: this.functionUrl.url,
       description: 'The Fastify Lambda function URL',
-    });
-
-    new cdk.CfnOutput(this, 'RefreshBedrockPricingFunctionName', {
-      value: this.refreshPricingFunction.functionName,
-      description: 'The weekly Bedrock pricing catalog refresh Lambda function name',
-    });
-
-    new cdk.CfnOutput(this, 'PricingRefreshAlertTopicArn', {
-      value: this.pricingRefreshAlertTopic.topicArn,
-      description: 'The SNS topic ARN for Bedrock pricing refresh failure alerts',
     });
   }
 }

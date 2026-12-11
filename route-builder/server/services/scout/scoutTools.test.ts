@@ -26,7 +26,7 @@ import {
   isInTransitOrAnchorSuggestion,
   isValidGooglePlaceId,
 } from './scoutService.js';
-import { formatBedrockToolLabel, AwsBedrockHarnessAdapter } from '../ai/bedrock/bedrockService.js';
+import { formatScoutToolLabel } from '../ai/toolHelpers.js';
 import { RouteService } from '../routeService.js';
 import { AiService, type AiHarnessAdapter } from '../ai/aiService.js';
 import type { ScoutTripContext, ScoutChatRequest, ScoutStreamEvent } from '../../types/scout.js';
@@ -309,8 +309,8 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
 
       // Mock AI Adapter that invokes the turnDispatcher during generation
       const mockAdapter: AiHarnessAdapter = {
-        id: 'bedrock',
-        name: 'Amazon Bedrock',
+        id: 'openrouter',
+        name: 'OpenRouter',
         isAvailable: vi.fn().mockResolvedValue(true),
         getAvailableModels: vi.fn().mockResolvedValue([]),
         getModelCatalog: vi.fn().mockReturnValue({
@@ -355,7 +355,7 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
         return {};
       });
 
-      const aiService = new AiService({ adapters: [mockAdapter], primaryAdapterId: 'bedrock' });
+      const aiService = new AiService({ adapters: [mockAdapter], primaryAdapterId: 'openrouter' });
       const scoutService = new ScoutService({
         aiService,
         toolDispatcher: customDispatcher,
@@ -389,74 +389,74 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
       expect(resB.suggestions[0].address).toBe('200 Beta St');
       expect(resB.suggestions[0].google_place_id).toBe('ChIJCR3fWhuQO4cRxCLXXbAfCxQ');
     });
-    it('formatBedrockToolLabel formats active and done labels for all Route Scout tools', () => {
+    it('formatScoutToolLabel formats active and done labels for all Route Scout tools', () => {
       // 1. search_web
-      expect(formatBedrockToolLabel('search_web', { query: 'Sedona cafes' }, false)).toBe(
+      expect(formatScoutToolLabel('search_web', { query: 'Sedona cafes' }, false)).toBe(
         'Searching web: "Sedona cafes"'
       );
-      expect(formatBedrockToolLabel('search_web', { query: 'Sedona cafes' }, true)).toBe(
+      expect(formatScoutToolLabel('search_web', { query: 'Sedona cafes' }, true)).toBe(
         'Searched web for "Sedona cafes"'
       );
 
       // 2. read_url_content
-      expect(formatBedrockToolLabel('read_url_content', { url: 'https://example.com/guide' }, false)).toBe(
+      expect(formatScoutToolLabel('read_url_content', { url: 'https://example.com/guide' }, false)).toBe(
         'Reading content from example.com'
       );
-      expect(formatBedrockToolLabel('read_url_content', { url: 'https://example.com/guide' }, true)).toBe(
+      expect(formatScoutToolLabel('read_url_content', { url: 'https://example.com/guide' }, true)).toBe(
         'Read content from example.com'
       );
-      expect(formatBedrockToolLabel('read_url_content', {}, false)).toBe('Reading web content...');
-      expect(formatBedrockToolLabel('read_url_content', {}, true)).toBe('Completed reading web content');
+      expect(formatScoutToolLabel('read_url_content', {}, false)).toBe('Reading web content...');
+      expect(formatScoutToolLabel('read_url_content', {}, true)).toBe('Completed reading web content');
 
       // 3. resolve_and_standardize_place
-      expect(formatBedrockToolLabel('resolve_and_standardize_place', { query: 'Maverik' }, false)).toBe(
+      expect(formatScoutToolLabel('resolve_and_standardize_place', { query: 'Maverik' }, false)).toBe(
         'Verifying place: "Maverik"'
       );
-      expect(formatBedrockToolLabel('resolve_and_standardize_place', { query: 'Maverik' }, true)).toBe(
+      expect(formatScoutToolLabel('resolve_and_standardize_place', { query: 'Maverik' }, true)).toBe(
         'Verified place "Maverik"'
       );
-      expect(formatBedrockToolLabel('resolve_and_standardize_place', {}, false)).toBe(
+      expect(formatScoutToolLabel('resolve_and_standardize_place', {}, false)).toBe(
         'Verifying place details...'
       );
-      expect(formatBedrockToolLabel('resolve_and_standardize_place', {}, true)).toBe(
+      expect(formatScoutToolLabel('resolve_and_standardize_place', {}, true)).toBe(
         'Verified place details'
       );
 
       // 4. snap_to_highway_corridor
-      expect(formatBedrockToolLabel('snap_to_highway_corridor', { road_name: 'US-89' }, false)).toBe(
+      expect(formatScoutToolLabel('snap_to_highway_corridor', { road_name: 'US-89' }, false)).toBe(
         'Snapping coordinate to US-89...'
       );
-      expect(formatBedrockToolLabel('snap_to_highway_corridor', { road_name: 'US-89' }, true)).toBe(
+      expect(formatScoutToolLabel('snap_to_highway_corridor', { road_name: 'US-89' }, true)).toBe(
         'Snapped coordinate to US-89'
       );
 
       // 5. calculate_detour_impact
-      expect(formatBedrockToolLabel('calculate_detour_impact', {}, false)).toBe(
+      expect(formatScoutToolLabel('calculate_detour_impact', {}, false)).toBe(
         'Calculating detour driving impact...'
       );
-      expect(formatBedrockToolLabel('calculate_detour_impact', {}, true)).toBe(
+      expect(formatScoutToolLabel('calculate_detour_impact', {}, true)).toBe(
         'Calculated detour driving impact'
       );
 
       // 6. simulate_schedule_cascade
-      expect(formatBedrockToolLabel('simulate_schedule_cascade', {}, false)).toBe(
+      expect(formatScoutToolLabel('simulate_schedule_cascade', {}, false)).toBe(
         'Simulating schedule cascade...'
       );
-      expect(formatBedrockToolLabel('simulate_schedule_cascade', {}, true)).toBe(
+      expect(formatScoutToolLabel('simulate_schedule_cascade', {}, true)).toBe(
         'Simulated schedule cascade'
       );
 
       // 7. audit_corridor_waypoints
-      expect(formatBedrockToolLabel('audit_corridor_waypoints', {}, false)).toBe(
+      expect(formatScoutToolLabel('audit_corridor_waypoints', {}, false)).toBe(
         'Auditing corridor waypoints...'
       );
-      expect(formatBedrockToolLabel('audit_corridor_waypoints', {}, true)).toBe(
+      expect(formatScoutToolLabel('audit_corridor_waypoints', {}, true)).toBe(
         'Audited corridor waypoints'
       );
 
       // Fallback
-      expect(formatBedrockToolLabel('custom_unknown_tool', {}, false)).toBe('Running custom unknown tool...');
-      expect(formatBedrockToolLabel('custom_unknown_tool', {}, true)).toBe('Completed custom unknown tool');
+      expect(formatScoutToolLabel('custom_unknown_tool', {}, false)).toBe('Running custom unknown tool...');
+      expect(formatScoutToolLabel('custom_unknown_tool', {}, true)).toBe('Completed custom unknown tool');
     });
     it('hydrateSuggestionFromResolvedPlaces does not overwrite scenic_pull_off coordinates or cross-pollinate mismatched Place IDs', () => {
       const places: ResolvedPlaceRecord[] = [
@@ -728,13 +728,13 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
       ).rejects.toThrow('propose_waypoint_actions requires a non-empty "actions" array');
 
       // Human-friendly activity labels
-      expect(formatBedrockToolLabel('propose_waypoint_actions', { actions: [{}] }, false)).toBe(
+      expect(formatScoutToolLabel('propose_waypoint_actions', { actions: [{}] }, false)).toBe(
         'Preparing waypoint suggestion cards...'
       );
-      expect(formatBedrockToolLabel('propose_waypoint_actions', { actions: [{}] }, true)).toBe(
+      expect(formatScoutToolLabel('propose_waypoint_actions', { actions: [{}] }, true)).toBe(
         'Prepared 1 waypoint suggestion card'
       );
-      expect(formatBedrockToolLabel('propose_waypoint_actions', { actions: [{}, {}] }, true)).toBe(
+      expect(formatScoutToolLabel('propose_waypoint_actions', { actions: [{}, {}] }, true)).toBe(
         'Prepared 2 waypoint suggestion cards'
       );
     });

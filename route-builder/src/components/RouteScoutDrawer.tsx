@@ -25,6 +25,7 @@ import {
   Globe,
   ChevronRight,
   Trash2,
+  Settings,
 } from 'lucide-react';
 import type {
   ScoutScope,
@@ -60,6 +61,7 @@ export interface RouteScoutDrawerProps {
   aiModels?: AiModelOption[];
   selectedModelId?: string;
   onSelectModel?: (modelId: string) => void;
+  onOpenSettings?: () => void;
   itineraryId?: string;
 }
 
@@ -286,6 +288,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
   aiModels = [],
   selectedModelId,
   onSelectModel,
+  onOpenSettings,
   itineraryId,
 }) => {
   // Drawer width with localStorage persistence
@@ -1156,33 +1159,48 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
         </div>
 
         {/* Model Selector UI in Drawer Header */}
-        {scoutModels.length > 0 && (
+        {(scoutModels.length > 0 || onOpenSettings) && (
           <div className="mt-2 flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-800/60 border border-slate-700/60 rounded-xl text-xs">
             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 shrink-0">
               Model
             </span>
-            <select
-              aria-label="Route Scout AI Model"
-              value={hasSelectedModel ? selectedModelId : ''}
-              onChange={(e) => onSelectModel?.(e.target.value)}
-              disabled={isLoading}
-              className="bg-transparent text-xs font-medium text-cyan-300 focus:outline-none truncate cursor-pointer disabled:opacity-50"
-            >
-              {!hasSelectedModel && (
-                <option value="" disabled className="bg-slate-900 text-slate-400">
-                  Select model...
-                </option>
-              )}
-              {groupModelsByProvider(scoutModels).map((group) => (
-                <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
-                  {group.models.map((m) => (
-                    <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
-                      {m.recommendedBadge ? `${m.name} — ${m.recommendedBadge}` : m.name}
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
+              {scoutModels.length > 0 && (
+                <select
+                  aria-label="Route Scout AI Model"
+                  value={hasSelectedModel ? selectedModelId : ''}
+                  onChange={(e) => onSelectModel?.(e.target.value)}
+                  disabled={isLoading}
+                  className="bg-transparent text-xs font-medium text-cyan-300 focus:outline-none truncate cursor-pointer disabled:opacity-50 min-w-0"
+                >
+                  {!hasSelectedModel && (
+                    <option value="" disabled className="bg-slate-900 text-slate-400">
+                      Select model...
                     </option>
+                  )}
+                  {groupModelsByProvider(scoutModels).map((group) => (
+                    <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
+                      {group.models.map((m) => (
+                        <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
+                          {m.recommendedBadge ? `${m.name} — ${m.recommendedBadge}` : m.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
-                </optgroup>
-              ))}
-            </select>
+                </select>
+              )}
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  aria-label="Manage AI models"
+                  title="Manage available AI models"
+                  onClick={onOpenSettings}
+                  className="p-1 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-700/70 transition-colors shrink-0 cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

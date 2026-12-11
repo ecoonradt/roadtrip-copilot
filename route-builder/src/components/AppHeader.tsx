@@ -14,6 +14,7 @@ import {
   FolderOpen,
   Save,
   Loader2,
+  Settings,
 } from 'lucide-react';
 import { InlineEdit } from './InlineEdit';
 import { AccountMenu } from './AccountMenu';
@@ -55,6 +56,7 @@ interface AppHeaderProps {
   authEnabled?: boolean;
   authUser?: AuthUser | null;
   onLogout?: () => void;
+  onOpenSettings?: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -86,6 +88,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   authEnabled = false,
   authUser = null,
   onLogout,
+  onOpenSettings,
 }) => {
   const [isSchedulePopoverOpen, setIsSchedulePopoverOpen] = useState(false);
   const [isMapsDropdownOpen, setIsMapsDropdownOpen] = useState(false);
@@ -551,9 +554,19 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </button>
 
         {/* Account details are disclosed only on demand. */}
-        {authEnabled && authUser && (
-          <AccountMenu user={authUser} onLogout={onLogout} />
-        )}
+        {authEnabled && authUser ? (
+          <AccountMenu user={authUser} onLogout={onLogout} onOpenSettings={onOpenSettings} />
+        ) : onOpenSettings ? (
+          <button
+            type="button"
+            aria-label="Settings"
+            title="Settings"
+            onClick={onOpenSettings}
+            className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          >
+            <Settings className="w-4 h-4" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
     </header>
   );

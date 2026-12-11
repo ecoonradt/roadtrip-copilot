@@ -8,6 +8,7 @@ import { RouteSelectorModal } from './components/RouteSelectorModal';
 import { ExportModal } from './components/ExportModal';
 import { RouteScoutDrawer } from './components/RouteScoutDrawer';
 import { AuthGateScreen } from './components/AuthGateScreen';
+import { SettingsModal } from './components/SettingsModal';
 import {
   fetchRoute,
   fetchItinerary,
@@ -16,12 +17,15 @@ import {
   generateDayTitle,
   fetchAuthStatus,
   logoutAuth,
+  fetchUserSettings,
+  saveUserSettings,
   ApiError,
 } from './services/api';
 import type { Waypoint, WaypointType, RouteResponse, GeocodeResult } from './types/routing';
 import type { AuthStatusResponse } from './types/auth';
 import type { ScoutScope, ScoutSuggestion } from './types/scout';
 import type { AiModelOption } from './types/ai';
+import type { UserSettings } from './types/settings';
 import {
   calculateTimelineCascade,
   calculateBackwardSchedule,
@@ -93,6 +97,7 @@ export function App() {
   // Modal dialog states
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isRouteSelectorOpen, setIsRouteSelectorOpen] = useState(() => getInitialRouteInfo().file === null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   // Route Scout conversational assistant states
   const [isScoutOpen, setIsScoutOpen] = useState(false);
@@ -115,7 +120,14 @@ export function App() {
 
   // AI availability readiness state
   const [aiAvailable, setAiAvailable] = useState<boolean>(true);
+  const [aiStatusLoaded, setAiStatusLoaded] = useState<boolean>(false);
+  const [aiStatusMessage, setAiStatusMessage] = useState<string | undefined>(undefined);
   const [aiModels, setAiModels] = useState<AiModelOption[]>([]);
+  const [defaultScoutModelId, setDefaultScoutModelId] = useState<string>('');
+  const [defaultCopywriterModelId, setDefaultCopywriterModelId] = useState<string>('');
+  const [defaultEnabledModelIds, setDefaultEnabledModelIds] = useState<string[]>([]);
+  const [userSettings, setUserSettings] = useState<UserSettings | null>(null);
+  const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null);
   const [selectedScoutModelId, setSelectedScoutModelId] = useState<string>(() =>
     typeof window !== 'undefined' ? localStorage.getItem('copilot_scout_model_id') || '' : ''
   );
@@ -123,12 +135,48 @@ export function App() {
     typeof window !== 'undefined' ? localStorage.getItem('copilot_copywriter_model_id') || '' : ''
   );
   const aiSeqRef = useRef<number>(0);
+  const settingsSeqRef = useRef<number>(0);
+  const prevAppliedScoutPrefRef = useRef<string | null>(null);
+  const prevAppliedCopywriterPrefRef = useRef<string | null>(null);
+
+  const effectiveEnabledModelIds = useMemo(() => {
+    if (aiModels.length === 0) return [];
+    const catalogIds = new Set(aiModels.map((m) => m.id));
+    if (userSettings?.enabledModelIds && userSettings.enabledModelIds.length > 0) {
+      const savedMatched = userSettings.enabledModelIds.filter((id) => catalogIds.has(id));
+      if (savedMatched.length > 0) return savedMatched;
+    }
+    if (defaultEnabledModelIds.length > 0) {
+      const defaultsMatched = defaultEnabledModelIds.filter((id) => catalogIds.has(id));
+      if (defaultsMatched.length > 0) return defaultsMatched;
+    }
+    return aiModels.map((m) => m.id);
+  }, [aiModels, userSettings, defaultEnabledModelIds]);
+
+  const visibleAiModels = useMemo(() => {
+    if (aiModels.length === 0) return [];
+    const enabledSet = new Set(effectiveEnabledModelIds);
+    const filtered = aiModels.filter((m) => enabledSet.has(m.id));
+    return filtered.length > 0 ? filtered : aiModels;
+  }, [aiModels, effectiveEnabledModelIds]);
 
   const handleSelectScoutModel = useCallback((modelId: string) => {
     setSelectedScoutModelId(modelId);
     if (typeof window !== 'undefined') {
       localStorage.setItem('copilot_scout_model_id', modelId);
     }
+    const seq = ++settingsSeqRef.current;
+    void saveUserSettings({ scoutModelId: modelId }).then(
+      (updated) => {
+        if (seq === settingsSeqRef.current) {
+          setSettingsLoadError(null);
+          setUserSettings(updated);
+        }
+      },
+      () => {
+        // Preserve optimistic local selection if persistence fails
+      }
+    );
   }, []);
 
   const handleSelectCopywriterModel = useCallback((modelId: string) => {
@@ -136,6 +184,18 @@ export function App() {
     if (typeof window !== 'undefined') {
       localStorage.setItem('copilot_copywriter_model_id', modelId);
     }
+    const seq = ++settingsSeqRef.current;
+    void saveUserSettings({ copywriterModelId: modelId }).then(
+      (updated) => {
+        if (seq === settingsSeqRef.current) {
+          setSettingsLoadError(null);
+          setUserSettings(updated);
+        }
+      },
+      () => {
+        // Preserve optimistic local selection if persistence fails
+      }
+    );
   }, []);
 
   const checkAiAvailability = useCallback(async () => {
@@ -144,75 +204,183 @@ export function App() {
       const status = await fetchAiStatus();
       if (seq === aiSeqRef.current) {
         setAiAvailable(status.available);
+        setAiStatusMessage(status.message);
         const models = status.models ?? [];
         setAiModels(models);
-        if (models.length > 0) {
-          const scoutEligible = models.filter((m) => m.role === 'scout' || m.role === 'both');
-          const copywriterEligible = models.filter((m) => m.role === 'copywriter' || m.role === 'both');
-
-          if (scoutEligible.length > 0) {
-            setSelectedScoutModelId((prev) => {
-              if (prev && scoutEligible.some((m) => m.id === prev)) {
-                return prev;
-              }
-              if (status.defaultScoutModelId && scoutEligible.some((m) => m.id === status.defaultScoutModelId)) {
-                if (typeof window !== 'undefined') {
-                  localStorage.setItem('copilot_scout_model_id', status.defaultScoutModelId);
-                }
-                return status.defaultScoutModelId;
-              }
-              if (typeof window !== 'undefined') {
-                localStorage.removeItem('copilot_scout_model_id');
-              }
-              return '';
-            });
-          } else {
-            setSelectedScoutModelId('');
-            if (typeof window !== 'undefined') {
-              localStorage.removeItem('copilot_scout_model_id');
-            }
-          }
-
-          if (copywriterEligible.length > 0) {
-            setSelectedCopywriterModelId((prev) => {
-              if (prev && copywriterEligible.some((m) => m.id === prev)) {
-                return prev;
-              }
-              if (status.defaultCopywriterModelId && copywriterEligible.some((m) => m.id === status.defaultCopywriterModelId)) {
-                if (typeof window !== 'undefined') {
-                  localStorage.setItem('copilot_copywriter_model_id', status.defaultCopywriterModelId);
-                }
-                return status.defaultCopywriterModelId;
-              }
-              if (typeof window !== 'undefined') {
-                localStorage.removeItem('copilot_copywriter_model_id');
-              }
-              return '';
-            });
-          } else {
-            setSelectedCopywriterModelId('');
-            if (typeof window !== 'undefined') {
-              localStorage.removeItem('copilot_copywriter_model_id');
-            }
-          }
-        } else {
-          setSelectedScoutModelId('');
-          setSelectedCopywriterModelId('');
-          if (typeof window !== 'undefined') {
-            localStorage.removeItem('copilot_scout_model_id');
-            localStorage.removeItem('copilot_copywriter_model_id');
-          }
-        }
+        setDefaultScoutModelId(status.defaultScoutModelId ?? '');
+        setDefaultCopywriterModelId(status.defaultCopywriterModelId ?? '');
+        setDefaultEnabledModelIds(status.defaultEnabledModelIds ?? []);
+        setAiStatusLoaded(true);
       }
     } catch {
       if (seq === aiSeqRef.current) {
         setAiAvailable(false);
+        setAiModels([]);
+        setAiStatusMessage('Unable to check AI model availability.');
+        setAiStatusLoaded(true);
+      }
+    }
+  }, []);
+
+  const loadUserSettings = useCallback(async () => {
+    const seq = ++settingsSeqRef.current;
+    try {
+      const settings = await fetchUserSettings();
+      if (seq === settingsSeqRef.current) {
+        setSettingsLoadError(null);
+        setUserSettings(settings);
+      }
+    } catch (err: unknown) {
+      if (seq === settingsSeqRef.current) {
+        setSettingsLoadError(
+          err instanceof Error ? err.message : 'Unable to load your saved model settings.'
+        );
       }
     }
   }, []);
 
   useEffect(() => {
-    checkAiAvailability();
+    if (!aiStatusLoaded) return;
+
+    if (aiModels.length === 0) {
+      setSelectedScoutModelId('');
+      setSelectedCopywriterModelId('');
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('copilot_scout_model_id');
+        localStorage.removeItem('copilot_copywriter_model_id');
+      }
+      return;
+    }
+
+    const scoutEligible = visibleAiModels.filter((m) => m.role === 'scout' || m.role === 'both');
+    const copywriterEligible = visibleAiModels.filter(
+      (m) => m.role === 'copywriter' || m.role === 'both'
+    );
+
+    const savedScoutPref = userSettings?.scoutModelId ?? null;
+    const scoutPrefChanged = savedScoutPref !== prevAppliedScoutPrefRef.current;
+    prevAppliedScoutPrefRef.current = savedScoutPref;
+
+    const savedCopywriterPref = userSettings?.copywriterModelId ?? null;
+    const copywriterPrefChanged = savedCopywriterPref !== prevAppliedCopywriterPrefRef.current;
+    prevAppliedCopywriterPrefRef.current = savedCopywriterPref;
+
+    setSelectedScoutModelId((prev) => {
+      const preferredPref =
+        scoutPrefChanged && savedScoutPref && scoutEligible.some((m) => m.id === savedScoutPref)
+          ? savedScoutPref
+          : '';
+      const nextId =
+        preferredPref ||
+        (prev && scoutEligible.some((m) => m.id === prev) ? prev : '') ||
+        (savedScoutPref && scoutEligible.some((m) => m.id === savedScoutPref) ? savedScoutPref : '') ||
+        (defaultScoutModelId && scoutEligible.some((m) => m.id === defaultScoutModelId)
+          ? defaultScoutModelId
+          : '') ||
+        (scoutEligible[0]?.id ?? '');
+
+      if (typeof window !== 'undefined') {
+        if (nextId) localStorage.setItem('copilot_scout_model_id', nextId);
+        else localStorage.removeItem('copilot_scout_model_id');
+      }
+      return nextId;
+    });
+
+    setSelectedCopywriterModelId((prev) => {
+      const preferredPref =
+        copywriterPrefChanged &&
+        savedCopywriterPref &&
+        copywriterEligible.some((m) => m.id === savedCopywriterPref)
+          ? savedCopywriterPref
+          : '';
+      const nextId =
+        preferredPref ||
+        (prev && copywriterEligible.some((m) => m.id === prev) ? prev : '') ||
+        (savedCopywriterPref && copywriterEligible.some((m) => m.id === savedCopywriterPref)
+          ? savedCopywriterPref
+          : '') ||
+        (defaultCopywriterModelId &&
+        copywriterEligible.some((m) => m.id === defaultCopywriterModelId)
+          ? defaultCopywriterModelId
+          : '') ||
+        (copywriterEligible[0]?.id ?? '');
+
+      if (typeof window !== 'undefined') {
+        if (nextId) localStorage.setItem('copilot_copywriter_model_id', nextId);
+        else localStorage.removeItem('copilot_copywriter_model_id');
+      }
+      return nextId;
+    });
+  }, [
+    aiStatusLoaded,
+    aiModels.length,
+    visibleAiModels,
+    userSettings,
+    defaultScoutModelId,
+    defaultCopywriterModelId,
+  ]);
+
+  const handleSaveModelSettings = useCallback(
+    async (nextEnabledIds: string[]) => {
+      const nextSet = new Set(nextEnabledIds);
+      const nextVisible = aiModels.filter((m) => nextSet.has(m.id));
+      const scoutEligible = nextVisible.filter((m) => m.role === 'scout' || m.role === 'both');
+      const copywriterEligible = nextVisible.filter(
+        (m) => m.role === 'copywriter' || m.role === 'both'
+      );
+
+      const nextScoutId =
+        (selectedScoutModelId && scoutEligible.some((m) => m.id === selectedScoutModelId)
+          ? selectedScoutModelId
+          : '') ||
+        (defaultScoutModelId && scoutEligible.some((m) => m.id === defaultScoutModelId)
+          ? defaultScoutModelId
+          : '') ||
+        (scoutEligible[0]?.id ?? '');
+
+      const nextCopywriterId =
+        (selectedCopywriterModelId &&
+        copywriterEligible.some((m) => m.id === selectedCopywriterModelId)
+          ? selectedCopywriterModelId
+          : '') ||
+        (defaultCopywriterModelId &&
+        copywriterEligible.some((m) => m.id === defaultCopywriterModelId)
+          ? defaultCopywriterModelId
+          : '') ||
+        (copywriterEligible[0]?.id ?? '');
+
+      const seq = ++settingsSeqRef.current;
+      const saved = await saveUserSettings({
+        enabledModelIds: nextEnabledIds,
+        scoutModelId: nextScoutId || null,
+        copywriterModelId: nextCopywriterId || null,
+      });
+
+      if (seq !== settingsSeqRef.current) return;
+      setSettingsLoadError(null);
+      setUserSettings(saved);
+      prevAppliedScoutPrefRef.current = saved.scoutModelId ?? null;
+      prevAppliedCopywriterPrefRef.current = saved.copywriterModelId ?? null;
+      setSelectedScoutModelId(nextScoutId);
+      setSelectedCopywriterModelId(nextCopywriterId);
+      if (typeof window !== 'undefined') {
+        if (nextScoutId) localStorage.setItem('copilot_scout_model_id', nextScoutId);
+        else localStorage.removeItem('copilot_scout_model_id');
+        if (nextCopywriterId) localStorage.setItem('copilot_copywriter_model_id', nextCopywriterId);
+        else localStorage.removeItem('copilot_copywriter_model_id');
+      }
+    },
+    [
+      aiModels,
+      selectedScoutModelId,
+      selectedCopywriterModelId,
+      defaultScoutModelId,
+      defaultCopywriterModelId,
+    ]
+  );
+
+  useEffect(() => {
+    void checkAiAvailability();
   }, [checkAiAvailability]);
 
   // Authentication state (null while determining initial session status to prevent flashing UI)
@@ -296,13 +464,38 @@ export function App() {
     };
   }, [refreshAuthStatus, invalidateAuthCheck]);
 
+  const isAuthAuthorized = Boolean(
+    authStatus && (!authStatus.authEnabled || (authStatus.authenticated && authStatus.authorized))
+  );
+
+  useEffect(() => {
+    if (isAuthAuthorized) {
+      void loadUserSettings();
+    }
+  }, [isAuthAuthorized, loadUserSettings]);
+
   const handleLogout = useCallback(async () => {
     const seq = authSeqRef.current;
     try {
       await logoutAuth();
       if (!authMountedRef.current) return;
       invalidateAuthCheck();
+      aiSeqRef.current += 1;
+      settingsSeqRef.current += 1;
+      prevAppliedScoutPrefRef.current = null;
+      prevAppliedCopywriterPrefRef.current = null;
       setIsConnecting(false);
+      setIsSettingsOpen(false);
+      setUserSettings(null);
+      setSettingsLoadError(null);
+      setAiModels([]);
+      setAiStatusLoaded(false);
+      setSelectedScoutModelId('');
+      setSelectedCopywriterModelId('');
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('copilot_scout_model_id');
+        localStorage.removeItem('copilot_copywriter_model_id');
+      }
       setAuthStatus({
         authEnabled: true,
         authenticated: false,
@@ -973,7 +1166,7 @@ export function App() {
   const handleSuggestDayTitle = useCallback(async (index: number) => {
     const day = trip.days[index];
     if (!day || day.waypoints.length === 0) return;
-    const isEligible = aiModels.some(
+    const isEligible = visibleAiModels.some(
       (m) => (m.role === 'copywriter' || m.role === 'both') && m.id === selectedCopywriterModelId
     );
     if (!selectedCopywriterModelId || !isEligible) return;
@@ -986,7 +1179,7 @@ export function App() {
     );
     if (startedRevision !== tripRevisionRef.current) return;
     handleRenameDay(index, title);
-  }, [trip.days, handleRenameDay, selectedCopywriterModelId, aiModels]);
+  }, [trip.days, handleRenameDay, selectedCopywriterModelId, visibleAiModels]);
 
   const handleSetBaseDate = useCallback((newDate: string) => {
     invalidatePendingInitialLoad();
@@ -1427,6 +1620,7 @@ export function App() {
         authEnabled={authStatus.authEnabled}
         authUser={authStatus.user}
         onLogout={handleLogout}
+        onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
       {/* Multi-Day Leg Switcher Bar (Visible for multi-day itineraries) */}
@@ -1442,7 +1636,9 @@ export function App() {
           aiAvailable &&
           Boolean(
             selectedCopywriterModelId &&
-            aiModels.some((m) => (m.role === 'copywriter' || m.role === 'both') && m.id === selectedCopywriterModelId)
+            visibleAiModels.some(
+              (m) => (m.role === 'copywriter' || m.role === 'both') && m.id === selectedCopywriterModelId
+            )
           )
         }
       />
@@ -1465,9 +1661,10 @@ export function App() {
           selectedWaypointId={selectedWaypointId}
           onSelectWaypoint={setSelectedWaypointId}
           aiAvailable={aiAvailable}
-          aiModels={aiModels}
+          aiModels={visibleAiModels}
           selectedModelId={selectedCopywriterModelId}
           onSelectModel={handleSelectCopywriterModel}
+          onOpenSettings={() => setIsSettingsOpen(true)}
         />
 
         {/* Interactive Map Area */}
@@ -1515,9 +1712,10 @@ export function App() {
           onPreviewCoordinate={setScoutPreviewPin}
           activePreviewPin={scoutPreviewPin}
           aiAvailable={aiAvailable}
-          aiModels={aiModels}
+          aiModels={visibleAiModels}
           selectedModelId={selectedScoutModelId}
           onSelectModel={handleSelectScoutModel}
+          onOpenSettings={() => setIsSettingsOpen(true)}
         />
       </div>
 
@@ -1547,6 +1745,20 @@ export function App() {
         googleMapsRoute={googleMapsRoute}
         isAdHoc={schedulingMode === 'adhoc'}
         fileName={trip.fileName}
+      />
+
+      {/* Studio Settings & Model Curation Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        models={aiModels}
+        enabledModelIds={effectiveEnabledModelIds}
+        defaultEnabledModelIds={defaultEnabledModelIds}
+        onSave={handleSaveModelSettings}
+        aiAvailable={aiAvailable}
+        aiMessage={aiStatusMessage}
+        loadError={settingsLoadError}
+        onRetryLoad={() => void loadUserSettings()}
       />
     </div>
   );

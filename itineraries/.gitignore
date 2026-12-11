@@ -1,2 +1,4 @@
-# Ignore all custom user itinerary JSON files
+# Ignore all custom user itinerary JSON files and local dev state
 *.json
+.settings/
+.spend/

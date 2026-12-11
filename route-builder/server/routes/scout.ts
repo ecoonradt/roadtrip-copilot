@@ -1,11 +1,13 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { ScoutService } from '../services/scout/scoutService.js';
-import { InvalidModelError, UnknownAiProviderError } from '../services/ai/aiService.js';
+import { defaultAiService } from '../services/ai/aiRegistry.js';
+import { AiService, InvalidModelError, UnknownAiProviderError } from '../services/ai/aiService.js';
 import { MalformedAiResponseError } from '../services/ai/schemaParser.js';
 import type { ScoutChatRequest, ScoutScope } from '../types/scout.js';
 
 export interface ScoutPluginOptions {
   scoutService?: ScoutService;
+  aiService?: AiService;
   keepAliveIntervalMs?: number;
 }
 
@@ -26,7 +28,9 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
   fastify: FastifyInstance,
   options: ScoutPluginOptions
 ) => {
-  const scoutService = options.scoutService || new ScoutService();
+  const scoutService =
+    options.scoutService ||
+    new ScoutService({ aiService: options.aiService ?? defaultAiService });
 
   // POST /api/ai/scout/chat
   fastify.post<{ Body: ChatBody }>('/api/ai/scout/chat', async (request, reply) => {
@@ -85,6 +89,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
 
       try {
         scoutService.validateProvider(preferredEngine);
+        await scoutService.assertAvailable(preferredEngine, apiKey);
         await scoutService.resolveModelId(modelId, preferredEngine);
       } catch (err: unknown) {
         if (isConnectionLost()) {
@@ -186,6 +191,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
       }
 
       scoutService.validateProvider(preferredEngine);
+      await scoutService.assertAvailable(preferredEngine, apiKey);
       resolvedModelId = await scoutService.resolveModelId(modelId, preferredEngine);
 
       if (

@@ -49,13 +49,13 @@ const successResponse: ScoutChatResponse = {
   reply: 'The leg is well paced.',
   suggestions: [],
   sessionId: 'test-session',
-  engine: 'bedrock',
+  engine: 'openrouter',
   modelId: 'test-scout-model',
 };
 
 function createTestAdapter(): AiHarnessAdapter {
   return {
-    id: 'bedrock',
+    id: 'openrouter',
     name: 'Test Provider',
     isAvailable: async () => true,
     generate: async () => 'unused',
@@ -228,7 +228,7 @@ describe('POST /api/ai/scout/chat connection lifecycle', () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toMatchObject({
         reply: successResponse.reply,
-        engine: 'bedrock',
+        engine: 'openrouter',
         modelId: 'test-scout-model',
       });
       expect(chatSpy).toHaveBeenCalledTimes(1);

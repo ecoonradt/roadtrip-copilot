@@ -23,12 +23,21 @@ export interface CopilotAlert {
  */
 export type AiEngineId = string;
 
+export interface AiModelPricing {
+  inputPerMillionUsd: number;
+  outputPerMillionUsd: number;
+  cacheReadPerMillionUsd?: number;
+}
+
 export interface AiModelOption {
   id: string;
   name: string;
   provider: string;
   description: string;
   role: 'scout' | 'copywriter' | 'both';
+  contextLength?: number;
+  pricing?: AiModelPricing;
+  supportsTools?: boolean;
   recommended?: boolean;
   recommendedRank?: number;
   recommendedBadge?: string;
@@ -67,6 +76,7 @@ export interface AiStatusResult {
   models?: AiModelOption[];
   defaultScoutModelId?: string;
   defaultCopywriterModelId?: string;
+  defaultEnabledModelIds?: string[];
   message?: string;
   statusCode?: number;
 }

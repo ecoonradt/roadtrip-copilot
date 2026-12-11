@@ -98,22 +98,6 @@ export default [
               },
             },
             {
-              from: {
-                element: {
-                  type: 'lambda',
-                  captured: { lambdaName: 'refreshBedrockPricing' },
-                },
-              },
-              allow: {
-                to: {
-                  element: {
-                    type: 'ai-provider',
-                    captured: { providerName: 'bedrock' },
-                  },
-                },
-              },
-            },
-            {
               from: { element: { type: 'lambda' }, file: { categories: 'test' } },
               allow: { to: { element: { type: 'server-test-helper' } } },
             },
