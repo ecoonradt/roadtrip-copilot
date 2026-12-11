@@ -57,9 +57,9 @@ roadtrip-copilot/
 │   │   ├── android_auto_multitasking_architecture.md # Coolwalk multitasking model, slot mechanics & design rationale
 │   │   └── directory-layout.md # This repository layout map
 │   ├── tasks/                 # Standalone tactical spike plans & feature experiments
-│   │   ├── openrouter_provider_and_model_settings.md # OpenRouter gateway, Bedrock retirement & per-user model settings
 │   │   └── carapp_notification_experiment_implementation_plan.md # Car App Library notification experiment plan
 │   └── archive/               # Completed historical research & superseded specifications
+│       ├── openrouter_provider_and_model_settings.md # Completed OpenRouter gateway, Bedrock retirement & settings task
 │       └── route_builder_research_and_architecture.md # Technical specification & domain architecture
 ├── scripts/                   # Verification, deployment & environment scripts
 │   ├── ci_check.sh            # Unified CI verification (route-builder, infra CDK, Android)

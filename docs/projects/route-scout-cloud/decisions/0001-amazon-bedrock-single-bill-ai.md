@@ -1,7 +1,7 @@
 # ADR-0001: Amazon Bedrock for Unified Multi-Model AI Routing Under a Single AWS Invoice
 
 * **Date:** 2026-10-17
-* **Status:** Accepted
+* **Status:** Superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md)
 * **Deciders:** Eric, Antigravity
 * **Related Work Package:** N/A (Foundational Blueprint)
 

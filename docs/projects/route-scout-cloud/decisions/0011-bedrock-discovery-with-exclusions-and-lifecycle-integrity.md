@@ -1,7 +1,7 @@
 # ADR-0011: AWS-Driven Bedrock Model Discovery with Explicit Exclusions
 
 * **Date:** 2026-10-23
-* **Status:** Accepted
+* **Status:** Superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md)
 * **Deciders:** Eric, Antigravity
 * **Related Work Package:** [`WP-03-bedrock-adapter-and-model-selection.md`](../plan/active/WP-03-bedrock-adapter-and-model-selection.md)
 

@@ -118,6 +118,7 @@ The application works with zero configuration by default in an AWS environment. 
 | `OPENROUTER_API_KEY` | *(None)* | OpenRouter API key for AI copywriting and Route Scout (or resolved at runtime from SSM SecureString `/roadtrip-copilot/openrouter-api-key`). |
 | `OPENROUTER_SCOUT_MODEL_ID` | `google/gemini-4-hydrogen` | Default OpenRouter model ID for the Route Scout co-pilot. |
 | `OPENROUTER_COPYWRITER_MODEL_ID` | `anthropic/claude-haiku-5.5` | Default OpenRouter model ID for waypoint alert & day-title copywriting. |
+| `OPENROUTER_EXCLUDED_MODEL_IDS` | *(None)* | Optional comma-separated list of OpenRouter model IDs to exclude from catalog discovery. |
 | `GOOGLE_PLACES_API_KEY` | *(None)* | Google Places API (New) key for Route Scout `resolve_and_standardize_place` tool (or resolved at runtime from SSM SecureString `/roadtrip-copilot/google-places-api-key`). |
 | `BRAVE_SEARCH_API_KEY` | *(None)* | Brave Search API key for Route Scout `search_web` tool (or resolved at runtime from SSM SecureString `/roadtrip-copilot/brave-search-api-key`). |
 | `AWS_REGION` | *(SDK credential chain)* | AWS region for S3 and SSM clients. Deployment uses `us-east-2`. |

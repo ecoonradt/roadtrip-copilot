@@ -321,4 +321,42 @@ describe('SettingsModal', () => {
       'Enable Gemini 3.8 Flash',
     ]);
   });
+
+  it('disables editing and saving while isLoading is true and hydrates draft once settings arrive', () => {
+    const app = mount(
+      <SettingsModal
+        isOpen={true}
+        onClose={vi.fn()}
+        models={TEST_MOCK_MODELS}
+        enabledModelIds={['google/gemini-4-hydrogen', 'anthropic/claude-haiku-5.5']}
+        onSave={vi.fn()}
+        isLoading={true}
+      />
+    );
+
+    expect(text(app.root.findByProps({ role: 'status' }))).toContain('Loading your saved model settings');
+    expect(
+      app.root.find((n) => n.type === 'button' && text(n).includes('Save changes')).props.disabled
+    ).toBe(true);
+    expect(app.root.findByProps({ 'aria-label': 'Enable Grok 4.7' }).props.disabled).toBe(true);
+
+    act(() => {
+      app.update(
+        <SettingsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          models={TEST_MOCK_MODELS}
+          enabledModelIds={['google/gemini-4-hydrogen', 'x-ai/grok-4.7']}
+          onSave={vi.fn()}
+          isLoading={false}
+        />
+      );
+    });
+
+    expect(app.root.findByProps({ 'aria-label': 'Enable Grok 4.7' }).props.checked).toBe(true);
+    expect(app.root.findByProps({ 'aria-label': 'Enable Claude Haiku 5.5' }).props.checked).toBe(false);
+    expect(
+      app.root.find((n) => n.type === 'button' && text(n).includes('Save changes')).props.disabled
+    ).toBe(false);
+  });
 });

@@ -1117,4 +1117,115 @@ describe('AI model settings & selection lifecycle', () => {
       'anthropic/claude-haiku-5.5',
     ]);
   });
+
+  it('keeps SettingsModal in loading state while initial GET /api/settings is pending and hydrates on resolve', async () => {
+    const getSettingsGate = createDeferred<UserSettings>();
+    api.fetchUserSettings.mockReturnValue(getSettingsGate.promise);
+    api.fetchAiStatus.mockResolvedValue({
+      available: true,
+      engine: 'openrouter',
+      models: TEST_MOCK_MODELS,
+      defaultScoutModelId: 'google/gemini-4-hydrogen',
+      defaultCopywriterModelId: 'anthropic/claude-haiku-5.5',
+      defaultEnabledModelIds: [
+        'google/gemini-4-hydrogen',
+        'anthropic/claude-haiku-5.5',
+        'openai/gpt-6.2-sol',
+      ],
+    });
+
+    const app = await mountApp();
+
+    // Open Settings before GET /api/settings settles
+    await act(async () => {
+      header(app).onOpenSettings?.();
+    });
+    expect(app.root.findByType(SettingsModal).props.isLoading).toBe(true);
+
+    // Resolve GET with user's curated 2-model list -> modal exits loading and adopts saved enabledModelIds
+    await act(async () => {
+      getSettingsGate.resolve({
+        schemaVersion: 1,
+        updatedAt: '2026-12-11T00:00:00.000Z',
+        enabledModelIds: ['google/gemini-4-hydrogen', 'deepseek/deepseek-v4.1-flash'],
+        scoutModelId: 'google/gemini-4-hydrogen',
+        copywriterModelId: 'deepseek/deepseek-v4.1-flash',
+      });
+    });
+
+    expect(app.root.findByType(SettingsModal).props.isLoading).toBe(false);
+    expect(app.root.findByType(SettingsModal).props.enabledModelIds).toEqual([
+      'google/gemini-4-hydrogen',
+      'deepseek/deepseek-v4.1-flash',
+    ]);
+  });
+
+  it('surfaces picker persistence failure and prevents later copywriter save from reverting scout selection', async () => {
+    api.fetchUserSettings.mockResolvedValue({
+      schemaVersion: 1,
+      updatedAt: '2026-12-10T00:00:00.000Z',
+      enabledModelIds: [
+        'google/gemini-4-hydrogen',
+        'anthropic/claude-haiku-5.5',
+        'openai/gpt-6.2-sol',
+        'anthropic/claude-sonnet-5.5',
+      ],
+      scoutModelId: 'google/gemini-4-hydrogen',
+      copywriterModelId: 'anthropic/claude-haiku-5.5',
+    });
+    api.fetchAiStatus.mockResolvedValue({
+      available: true,
+      engine: 'openrouter',
+      models: TEST_MOCK_MODELS,
+      defaultScoutModelId: 'google/gemini-4-hydrogen',
+      defaultCopywriterModelId: 'anthropic/claude-haiku-5.5',
+      defaultEnabledModelIds: [
+        'google/gemini-4-hydrogen',
+        'anthropic/claude-haiku-5.5',
+        'openai/gpt-6.2-sol',
+        'anthropic/claude-sonnet-5.5',
+      ],
+    });
+
+    const app = await mountApp();
+    expect(scoutDrawerProps(app).selectedModelId).toBe('google/gemini-4-hydrogen');
+
+    // User switches Scout to gpt-6.2-sol, but PUT fails
+    api.saveUserSettings.mockRejectedValueOnce(new Error('Settings save failed (503)'));
+    await act(async () => {
+      scoutDrawerProps(app).onSelectModel?.('openai/gpt-6.2-sol');
+    });
+
+    const banner = app.root.findByProps({ role: 'status' });
+    expect(textOf(banner)).toContain('Could not sync Route Scout model');
+    expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
+    expect(localStorage.getItem('copilot_scout_model_id')).toBe('openai/gpt-6.2-sol');
+
+    // Later Copywriter change succeeds returning server's stale scoutModelId ('google/gemini-4-hydrogen')
+    api.saveUserSettings.mockResolvedValueOnce({
+      schemaVersion: 1,
+      updatedAt: '2026-12-11T00:00:00.000Z',
+      enabledModelIds: [
+        'google/gemini-4-hydrogen',
+        'anthropic/claude-haiku-5.5',
+        'openai/gpt-6.2-sol',
+        'anthropic/claude-sonnet-5.5',
+      ],
+      scoutModelId: 'google/gemini-4-hydrogen',
+      copywriterModelId: 'anthropic/claude-sonnet-5.5',
+    });
+
+    await act(async () => {
+      sidebar(app);
+      // Trigger copywriter selection via TimelineSidebar prop
+      (
+        app.root.findByType('test-sidebar' as unknown as React.ComponentType<Record<string, unknown>>)
+          .props as { onSelectModel?: (id: string) => void }
+      ).onSelectModel?.('anthropic/claude-sonnet-5.5');
+    });
+
+    // Scout selection MUST NOT revert to server's stale google/gemini-4-hydrogen
+    expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
+    expect(localStorage.getItem('copilot_scout_model_id')).toBe('openai/gpt-6.2-sol');
+  });
 });

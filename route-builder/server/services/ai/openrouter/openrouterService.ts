@@ -161,8 +161,12 @@ function parseCostNanos(usage: OpenRouterUsagePayload | undefined): {
   if (!usage || typeof usage.cost !== 'number' || !Number.isFinite(usage.cost) || usage.cost < 0) {
     return { costNanos: 0, usageComplete: false };
   }
-  const nanos = toSafeNumberNanos(parseDecimalUsdStringToNanos(usage.cost.toFixed(12)));
-  return { costNanos: nanos, usageComplete: true };
+  try {
+    const nanos = toSafeNumberNanos(parseDecimalUsdStringToNanos(usage.cost.toFixed(12)));
+    return { costNanos: nanos, usageComplete: true };
+  } catch {
+    return { costNanos: 0, usageComplete: false };
+  }
 }
 
 function extractErrorDetail(bodyText: string, status: number): string {
@@ -304,7 +308,7 @@ export class OpenRouterHarnessAdapter implements AiHarnessAdapter {
           if (!val) {
             this.apiKeyFailedAt = Date.now();
             throw new OpenRouterUnavailableError(
-              `OpenRouter API key is not configured in environment or SSM Parameter: "${paramName}"`
+              'OpenRouter API key is not configured in environment or SSM Parameter Store'
             );
           }
           this.cachedApiKey = val;
@@ -767,7 +771,7 @@ export class OpenRouterHarnessAdapter implements AiHarnessAdapter {
                 argumentsJson: '',
               };
               if (tc.id) existing.id = tc.id;
-              if (tc.function?.name) existing.name += tc.function.name;
+              if (tc.function?.name && !existing.name) existing.name = tc.function.name;
               if (typeof tc.function?.arguments === 'string') {
                 existing.argumentsJson += tc.function.arguments;
               }

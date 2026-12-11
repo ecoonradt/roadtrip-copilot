@@ -152,28 +152,49 @@ export function stubWindowLocation(search: string): void {
   });
 }
 
+let mockSettingsState = {
+  schemaVersion: 1,
+  updatedAt: '',
+  enabledModelIds: null as string[] | null,
+  scoutModelId: null as string | null,
+  copywriterModelId: null as string | null,
+};
+
 beforeEach(() => {
   vi.useFakeTimers(); vi.resetAllMocks();
+  mockSettingsState = {
+    schemaVersion: 1,
+    updatedAt: '',
+    enabledModelIds: null,
+    scoutModelId: null,
+    copywriterModelId: null,
+  };
   api.fetchItinerary.mockResolvedValue(fixture());
   api.fetchItineraryList.mockResolvedValue({ itineraries: [] });
   api.deleteItinerary.mockResolvedValue({ success: true, fileName: 'test.json' });
   api.fetchRoute.mockImplementation((coords: Array<{ lat: number; lng: number }>) => Promise.resolve(roadResponse(coords.length === 4 ? [3600, 1800, 1200] : [3600, 1800])));
   api.fetchAiStatus.mockResolvedValue({ available: false });
   api.fetchAuthStatus.mockResolvedValue({ authEnabled: false, authenticated: true, authorized: true, user: null });
-  api.fetchUserSettings.mockResolvedValue({
-    schemaVersion: 1,
-    updatedAt: '',
-    enabledModelIds: null,
-    scoutModelId: null,
-    copywriterModelId: null,
+  api.fetchUserSettings.mockImplementation(async () => ({ ...mockSettingsState }));
+  api.saveUserSettings.mockImplementation(async (patch: Record<string, unknown>) => {
+    mockSettingsState = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-11T00:00:00.000Z',
+      enabledModelIds:
+        patch.enabledModelIds !== undefined
+          ? (patch.enabledModelIds as string[] | null)
+          : mockSettingsState.enabledModelIds,
+      scoutModelId:
+        patch.scoutModelId !== undefined
+          ? (patch.scoutModelId as string | null)
+          : mockSettingsState.scoutModelId,
+      copywriterModelId:
+        patch.copywriterModelId !== undefined
+          ? (patch.copywriterModelId as string | null)
+          : mockSettingsState.copywriterModelId,
+    };
+    return { ...mockSettingsState };
   });
-  api.saveUserSettings.mockImplementation(async (patch: Record<string, unknown>) => ({
-    schemaVersion: 1,
-    updatedAt: '2026-12-11T00:00:00.000Z',
-    enabledModelIds: (patch.enabledModelIds as string[] | null | undefined) ?? null,
-    scoutModelId: (patch.scoutModelId as string | null | undefined) ?? null,
-    copywriterModelId: (patch.copywriterModelId as string | null | undefined) ?? null,
-  }));
   api.logoutAuth.mockResolvedValue(undefined);
   api.saveItinerary.mockResolvedValue({ success: true, fileName: 'test.json' });
   api.stageItinerary.mockResolvedValue({ downloadUrl: 'http://localhost:3001/test.json' });

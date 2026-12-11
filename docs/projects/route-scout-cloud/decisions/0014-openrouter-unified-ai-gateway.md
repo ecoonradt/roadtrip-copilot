@@ -3,7 +3,7 @@
 * **Date:** 2026-12-11
 * **Status:** Accepted
 * **Deciders:** Eric, Antigravity
-* **Related Work Package:** [`docs/tasks/openrouter_provider_and_model_settings.md`](../../../tasks/openrouter_provider_and_model_settings.md)
+* **Related Work Package:** [`docs/archive/openrouter_provider_and_model_settings.md`](../../../archive/openrouter_provider_and_model_settings.md)
 
 ---
 

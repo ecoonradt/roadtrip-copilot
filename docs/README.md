@@ -41,7 +41,6 @@ flowchart TD
   * **Author-Controlled Execution:** Aligns with the developer upfront, implements in thin verifiable slices (directly by default, or via opt-in orchestration), audits diffs, and runs verification suites.
   * **Completion & Retirement:** When a tactical task is completed or retired, move its plan file to [`archive/`](archive/) and hoist any newly proven platform invariants into [`reference/`](reference/) or [`AGENTS.md`](../AGENTS.md).
 * **Key Files:**
-  * **[`tasks/openrouter_provider_and_model_settings.md`](tasks/openrouter_provider_and_model_settings.md):** Implementation plan and verification summary for replacing Bedrock with `OpenRouterHarnessAdapter` and adding per-user model settings.
   * **[`tasks/carapp_notification_experiment_implementation_plan.md`](tasks/carapp_notification_experiment_implementation_plan.md):** Detailed implementation plan for testing `androidx.car.app.notification.CarAppExtender` to resolve vehicle launcher conversation-routing issues.
 
 ### 4. [`archive/`](archive/) — Completed Historical Proposals & Superseded Specs
@@ -49,6 +48,7 @@ flowchart TD
 * **Agent Rule:** **Do not treat archived documents as active roadmaps or source-of-truth specifications.**
 * **Key Files:**
   * **[`archive/route_builder_research_and_architecture.md`](archive/route_builder_research_and_architecture.md):** Original research proposal evaluating Web vs. Native Android vs. CLI for the Route Builder. The Web Studio is now in production in `route-builder/` with 200+ passing tests.
+  * **[`archive/openrouter_provider_and_model_settings.md`](archive/openrouter_provider_and_model_settings.md):** Completed task specification replacing Amazon Bedrock with `OpenRouterHarnessAdapter` and adding per-user model settings.
   * **[`archive/opencode-review-loop.md`](archive/opencode-review-loop.md):** Completed setup/validation record for the reusable review loop. Current invocation instructions live in [`.opencode/README.md`](../.opencode/README.md).
 
 ### 5. [`IDEAS.md`](IDEAS.md) — Uncommitted Backlog & Incubator
