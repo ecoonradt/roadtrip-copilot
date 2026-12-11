@@ -65,7 +65,7 @@ describe('EditWaypointModal copywriter model selector', () => {
               onClose={vi.fn()}
               onSave={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.amazon.nova-2-lite-v1:0"
+              selectedModelId="anthropic/claude-haiku-5.5"
               onSelectModel={onSelectCopywriterModel}
             />
           );
@@ -75,7 +75,7 @@ describe('EditWaypointModal copywriter model selector', () => {
         // Find the select element by aria-label
         const select = app.root.findByProps({ 'aria-label': 'Copywriter AI Model' });
         expect(select).toBeDefined();
-        expect(select.props.value).toBe('us.amazon.nova-2-lite-v1:0');
+        expect(select.props.value).toBe('anthropic/claude-haiku-5.5');
 
         // Verify options contain only copywriter or both models (excluding scout-only)
         const options = select.findAllByType('option');
@@ -84,8 +84,8 @@ describe('EditWaypointModal copywriter model selector', () => {
         const renderedModelIds = options.map((opt) => opt.props.value);
 
         // Scout-only models must NOT be present in copywriter select
-        expect(renderedModelIds).not.toContain('us.openai.gpt-6-astra');
-        expect(renderedModelIds).not.toContain('us.anthropic.claude-opus-5-5');
+        expect(renderedModelIds).not.toContain('google/gemini-4-neon');
+        expect(renderedModelIds).not.toContain('anthropic/claude-opus-5.5');
 
         for (const opt of options) {
           const optModelId = opt.props.value;
@@ -96,11 +96,11 @@ describe('EditWaypointModal copywriter model selector', () => {
 
         // Trigger change
         act(() => {
-          select.props.onChange({ target: { value: 'us.amazon.nova-pro-v1:0' } });
+          select.props.onChange({ target: { value: 'openai/gpt-6-luna' } });
         });
 
         expect(onSelectCopywriterModel).toHaveBeenCalledTimes(1);
-        expect(onSelectCopywriterModel).toHaveBeenCalledWith('us.amazon.nova-pro-v1:0');
+        expect(onSelectCopywriterModel).toHaveBeenCalledWith('openai/gpt-6-luna');
       });
 
       it('gates Waypoint edit modal generate alert button when selectedModelId is empty', () => {

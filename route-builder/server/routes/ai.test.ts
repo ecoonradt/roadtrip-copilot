@@ -23,7 +23,7 @@ const modelCatalog: AiModelOption[] = [
 
 function createMockAdapter(overrides: Partial<AiHarnessAdapter> = {}): AiHarnessAdapter {
   return {
-    id: 'bedrock',
+    id: 'openrouter',
     name: 'Test Provider',
     isAvailable: async () => true,
     generate: async () => '{}',
@@ -99,7 +99,7 @@ describe('AI Co-Pilot Enrichment & Resilience (/api/copilot/generate)', () => {
       expect(res.statusCode).toBe(200);
       const data = res.json<BatchAlertResult>();
 
-      expect(data.engine).toBe('bedrock');
+      expect(data.engine).toBe('openrouter');
       expect(mockAdapter.generate).toHaveBeenCalledTimes(1);
 
       // Verify returned alerts map
@@ -269,7 +269,7 @@ describe('AI Co-Pilot Enrichment & Resilience (/api/copilot/generate)', () => {
       expect(res.statusCode).toBe(200);
       const data = res.json<GenerateAlertResult>();
 
-      expect(data.engine).toBe('bedrock');
+      expect(data.engine).toBe('openrouter');
       expect(data.title).toBe('Sedona Bell Rock Vista');
       expect(data.recommended_trigger_radius_miles).toBe(3.0);
       expect(data.alert.speech).toContain('Highway 179');
@@ -341,7 +341,7 @@ describe('AI Co-Pilot Enrichment & Resilience (/api/copilot/generate)', () => {
       expect(res.statusCode).toBe(200);
       const data = res.json<{ available: boolean; message?: string; engine?: string; models?: AiModelOption[] }>();
       expect(data.available).toBe(true);
-      expect(data.engine).toBe('bedrock');
+      expect(data.engine).toBe('openrouter');
       expect(data.models).toHaveLength(1);
       expect(data.message).toBeUndefined();
     });

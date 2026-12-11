@@ -25,7 +25,7 @@ flowchart TD
 * **Definition:** Large-scale architectural transformations spanning multiple developer sessions that require structured rolling-wave planning (Tier 1 North Star, Tier 2 Phase Roadmap, Tier 3 Active Work Package) and living Architecture Decision Records (ADRs).
 * **Execution Protocol:** Work in this directory follows the **author-controlled vertical-slice model** (direct collaboration by default, with native or harness orchestration strictly opt-in) as defined in [`AGENTS.md`](../AGENTS.md#6-planning--execution-working-models).
 * **Current Projects:**
-  * **[`projects/route-scout-cloud/`](projects/route-scout-cloud/WORKING_MODEL.md) `[ACTIVE — Phase 1]`:** Transitioning Route Scout from local CLI execution to a production AWS cloud architecture with Amazon Bedrock AI, a 7-tool discovery & deterministic domain grounding library (`scoutTools.ts`), Fastify on Lambda with response streaming, S3 persistence, and dual-mode Google OIDC auth, built on an AWS CDK (`infra/`) and GitHub Actions CI/CD foundation (`scripts/ci_check.sh`, `scripts/deploy_cloud.sh`).
+  * **[`projects/route-scout-cloud/`](projects/route-scout-cloud/WORKING_MODEL.md) `[ACTIVE — Phase 1]`:** Production AWS cloud architecture with OpenRouter AI (`ADR-0014`), per-user model settings, an 8-tool discovery & deterministic domain grounding library (`scoutTools.ts`), Fastify on Lambda with response streaming, S3 persistence, and dual-mode Google OIDC auth, built on an AWS CDK (`infra/`) and GitHub Actions CI/CD foundation (`scripts/ci_check.sh`, `scripts/deploy_cloud.sh`).
   * **[`projects/android-route-client/`](projects/android-route-client/WORKING_MODEL.md) `[QUEUED — Phase 2]`:** Android on-the-fly offline route editing (Tier 1) and cloud co-pilot client sync (Tier 2). *Strictly blocked until Phase 1 reaches completion.*
 
 ### 2. [`reference/`](reference/) — Living Architecture & Platform Invariants
@@ -41,6 +41,7 @@ flowchart TD
   * **Author-Controlled Execution:** Aligns with the developer upfront, implements in thin verifiable slices (directly by default, or via opt-in orchestration), audits diffs, and runs verification suites.
   * **Completion & Retirement:** When a tactical task is completed or retired, move its plan file to [`archive/`](archive/) and hoist any newly proven platform invariants into [`reference/`](reference/) or [`AGENTS.md`](../AGENTS.md).
 * **Key Files:**
+  * **[`tasks/openrouter_provider_and_model_settings.md`](tasks/openrouter_provider_and_model_settings.md):** Implementation plan and verification summary for replacing Bedrock with `OpenRouterHarnessAdapter` and adding per-user model settings.
   * **[`tasks/carapp_notification_experiment_implementation_plan.md`](tasks/carapp_notification_experiment_implementation_plan.md):** Detailed implementation plan for testing `androidx.car.app.notification.CarAppExtender` to resolve vehicle launcher conversation-routing issues.
 
 ### 4. [`archive/`](archive/) — Completed Historical Proposals & Superseded Specs

@@ -1,19 +1,25 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { LogOut } from 'lucide-react';
+import { LogOut, Settings } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 
 interface AccountMenuProps {
   user: AuthUser;
   onLogout?: () => void;
+  onOpenSettings?: () => void;
 }
 
-export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onLogout }) => {
+export const AccountMenu: React.FC<AccountMenuProps> = ({
+  user,
+  onLogout,
+  onOpenSettings,
+}) => {
   const [isOpen, setIsOpen] = useState(false);
   const [failedPicture, setFailedPicture] = useState<string | null>(null);
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<HTMLButtonElement>(null);
   const signOutRef = useRef<HTMLButtonElement>(null);
 
   const nameParts = user.name.trim().split(/\s+/).filter(Boolean);
@@ -24,7 +30,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onLogout }) => {
 
   useEffect(() => {
     if (!isOpen) return;
-    (signOutRef.current || panelRef.current)?.focus();
+    (settingsRef.current || signOutRef.current || panelRef.current)?.focus();
     if (typeof document === 'undefined') return;
 
     const ownerDocument = document;
@@ -89,6 +95,22 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onLogout }) => {
             {user.name && <p className="text-sm font-semibold text-white">{user.name}</p>}
             <p className="text-xs text-slate-400">{user.email}</p>
           </div>
+          {onOpenSettings && (
+            <button
+              ref={settingsRef}
+              type="button"
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => {
+                setIsOpen(false);
+                onOpenSettings();
+              }}
+              className="mt-3 w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            >
+              <Settings className="w-4 h-4" aria-hidden="true" />
+              Settings
+            </button>
+          )}
           {onLogout && (
             <button
               ref={signOutRef}
@@ -100,7 +122,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onLogout }) => {
                 triggerRef.current?.focus();
                 onLogout();
               }}
-              className="mt-3 w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              className={`${onOpenSettings ? 'mt-2' : 'mt-3'} w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400`}
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
               Sign out

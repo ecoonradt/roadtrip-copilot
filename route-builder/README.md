@@ -55,17 +55,12 @@ In authentication-enabled deployments, slow session checks show connection feedb
 
 The core Route Builder (map planning, OSRM routing, timeline cascade calculations, and device sync) works 100% offline with zero configuration.
 
-To use the **AI Heads-Up Alert Copywriter** or the **Route Scout Conversational Co-Pilot**, configure your AWS credentials for **Amazon Bedrock**:
+To use the **AI Heads-Up Alert Copywriter** or the **Route Scout Conversational Co-Pilot**, configure your **OpenRouter** API key:
 
-* **Amazon Bedrock (Cloud & AWS Credentials):** Uses Amazon Bedrock's unified Converse / ConverseStream API (`@aws-sdk/client-bedrock-runtime`) with configurable multi-vendor model selection in the Route Scout drawer and Edit Waypoint modal. Defaults to **Moonshot Kimi K3** (`us.moonshotai.kimi-k3`) for Route Scout and **Amazon Nova 2 Lite** (`us.amazon.nova-2-lite-v1:0`) for alert copywriting, with support for Amazon Nova Pro, OpenAI GPT-OSS 120B/20B, DeepSeek V3.2, Mistral Large 3, and Moonshot Kimi K2.5.
-* **Authentication:** Authenticate via standard AWS environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION="us-east-2"`) or an AWS profile (`AWS_PROFILE="your-profile"`). In production, execution roles authenticate automatically via IAM.
-* **Local Pricing Cache (`npm run refresh:pricing`):** Before AI endpoints can run in `npm run dev`, populate the local Bedrock pricing cache (`../itineraries/.spend/pricing/bedrock-us-east-2.json`) with valid AWS credentials:
-  ```bash
-  npm run refresh:pricing
-  ```
-  If the local pricing file is missing, `/api/ai/status` and AI endpoints fail loudly with `HTTP 503` instead of running without token rates. (In AWS, the scheduled `RefreshBedrockPricingFunction` Lambda maintains `pricing/bedrock-us-east-2.json` in the S3 app data bucket.)
-* **Optional Route Scout Tool Keys (`.env`):** Copy `.env.example` to `.env` (`cp .env.example .env`) and set `GOOGLE_PLACES_API_KEY` (for `resolve_and_standardize_place`) and `BRAVE_SEARCH_API_KEY` (for `search_web`) if you want full Google Places and Brave Search grounding locally. `server/loadEnv.ts` loads `route-builder/.env` automatically on startup; the remaining five Route Scout tools (`read_url_content`, OSRM corridor snapping/detour math, cascade simulation, and corridor auditing) require no API keys.
-* **Provider seam:** The backend talks to an AI *provider* through `AiHarnessAdapter` (`server/services/ai/aiService.ts`), registered in `server/services/ai/aiRegistry.ts`. Specific provider implementations are encapsulated in subdirectories (such as `server/services/ai/bedrock/` for Amazon Bedrock, which ships today); the studio UI names no vendor, so a different multi-model provider can be registered without touching the UI or Route Scout domain logic.
+* **OpenRouter Unified Gateway (`OPENROUTER_API_KEY`):** Uses OpenRouter's Chat Completions API and live `/api/v1/models` catalog with per-model pricing and tool-calling capabilities. Defaults to **Google Gemini 4 Hydrogen** (`google/gemini-4-hydrogen`) for Route Scout and **Anthropic Claude Haiku 5.5** (`anthropic/claude-haiku-5.5`) for alert copywriting, with a curated 11-model default set across Google, Anthropic, OpenAI, xAI, DeepSeek, and Moonshot AI.
+* **User Model Curation (`Settings`):** Open **Settings** (from the Account popover or header gear button, or the gear icon next to any model picker) to search the full OpenRouter catalog, filter by provider or Route Scout tool support, sort by token cost, and choose which models appear in your pickers. Preferences sync per user via `/api/settings` (`users/{email}/settings.json` in S3 or `../itineraries/.settings/{email}.json` locally).
+* **Authentication & Tool Keys (`.env`):** Copy `.env.example` to `.env` (`cp .env.example .env`) and set `OPENROUTER_API_KEY` for AI features, plus optional `GOOGLE_PLACES_API_KEY` (for `resolve_and_standardize_place`) and `BRAVE_SEARCH_API_KEY` (for `search_web`). `server/loadEnv.ts` loads `route-builder/.env` automatically on startup; in cloud deployments, these keys are resolved from AWS SSM Parameter Store (`SecureString` under `/roadtrip-copilot/*`).
+* **Provider seam:** The backend talks to an AI *provider* through `AiHarnessAdapter` (`server/services/ai/aiService.ts`), registered in `server/services/ai/aiRegistry.ts`. Specific provider implementations are encapsulated in subdirectories (`server/services/ai/openrouter/`), keeping Route Scout domain logic and UI state cleanly decoupled.
 * **No offline AI copy:** If the provider is unreachable or returns an unusable payload, AI actions are disabled or fail with an error. The studio never substitutes canned alert or Route Scout text. Map planning, timeline cascading, manual alert authoring, and device sync continue to work without AI.
 
 
@@ -120,11 +115,12 @@ The application works with zero configuration by default in an AWS environment. 
 | `GOOGLE_CLIENT_ID` | *(None)* | Google OAuth 2.0 Web Client ID (or resolved from SSM `/roadtrip-copilot/google-client-id`). |
 | `GOOGLE_CLIENT_SECRET` | *(None)* | Google OAuth 2.0 Web Client Secret (or resolved at runtime from SSM SecureString `/roadtrip-copilot/google-client-secret`). |
 | `JWT_SECRET` | *(None)* | Server HMAC-SHA256 secret for signing session cookies and Bearer JWTs (or resolved at runtime from SSM SecureString `/roadtrip-copilot/jwt-secret`). |
-| `BEDROCK_SCOUT_MODEL_ID` | `us.moonshotai.kimi-k3` | Default Amazon Bedrock model or inference profile ID for the Route Scout co-pilot. |
-| `BEDROCK_COPYWRITER_MODEL_ID` | `us.amazon.nova-2-lite-v1:0` | Default Amazon Bedrock model or inference profile ID for waypoint alert & day-title copywriting. |
+| `OPENROUTER_API_KEY` | *(None)* | OpenRouter API key for AI copywriting and Route Scout (or resolved at runtime from SSM SecureString `/roadtrip-copilot/openrouter-api-key`). |
+| `OPENROUTER_SCOUT_MODEL_ID` | `google/gemini-4-hydrogen` | Default OpenRouter model ID for the Route Scout co-pilot. |
+| `OPENROUTER_COPYWRITER_MODEL_ID` | `anthropic/claude-haiku-5.5` | Default OpenRouter model ID for waypoint alert & day-title copywriting. |
 | `GOOGLE_PLACES_API_KEY` | *(None)* | Google Places API (New) key for Route Scout `resolve_and_standardize_place` tool (or resolved at runtime from SSM SecureString `/roadtrip-copilot/google-places-api-key`). |
 | `BRAVE_SEARCH_API_KEY` | *(None)* | Brave Search API key for Route Scout `search_web` tool (or resolved at runtime from SSM SecureString `/roadtrip-copilot/brave-search-api-key`). |
-| `AWS_REGION` | *(SDK credential chain)* | AWS region for the Bedrock runtime and control-plane clients. Deployment uses `us-east-2`. |
+| `AWS_REGION` | *(SDK credential chain)* | AWS region for S3 and SSM clients. Deployment uses `us-east-2`. |
 | `NODE_ENV` | `development` | Set to `production` for production builds. |
 
 ---
@@ -148,7 +144,7 @@ Browser tests require Node.js 24+ and a one-time `npx playwright install chromiu
 ### Full-Stack CI Verification & Cloud Deployment
 From the repository root, run the unified verification pipeline and cloud deployment scripts:
 * **Full Verification Pipeline (`../scripts/ci_check.sh`):** Runs Route Builder ESLint architectural boundary checks, Vitest suites, test typechecks, and production build, `infra/` AWS CDK unit assertions and CloudFormation synthesis, and Android unit tests.
-* **AWS Serverless Deployment (`../scripts/deploy_cloud.sh`):** Deploys the application to AWS using AWS CDK (`infra/`), bundling the Fastify backend as a Node.js 24 zip `NodejsFunction` with the AWS Lambda Web Adapter (LWA) layer for response streaming and the weekly Bedrock pricing refresh Lambda (`RefreshBedrockPricingFunction`), hosting the static React frontend on S3 behind CloudFront, and executing a live `/api/health` smoke check. Set optional `ALERT_EMAIL` (or GitHub Actions `vars.ALERT_EMAIL`) to subscribe an address to `PricingRefreshAlertTopic` (requires clicking the SNS confirmation email; if unset, `PricingRefreshFailureAlarm` has no subscribers and sends no notifications).
+* **AWS Serverless Deployment (`../scripts/deploy_cloud.sh`):** Deploys the application to AWS using AWS CDK (`infra/`), bundling the Fastify backend as a Node.js 24 zip `NodejsFunction` with the AWS Lambda Web Adapter (LWA) layer for response streaming, hosting the static React frontend on S3 behind CloudFront, and executing a live `/api/health` smoke check.
 
 ---
 

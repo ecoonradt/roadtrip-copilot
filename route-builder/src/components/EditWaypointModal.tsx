@@ -16,6 +16,7 @@ import {
   Sparkles,
   AlertCircle,
   Trash2,
+  Settings,
 } from 'lucide-react';
 import type { Waypoint, WaypointType } from '../types/routing';
 import type { WaypointContext, CopilotAlert, AiModelOption } from '../types/ai';
@@ -50,6 +51,7 @@ export interface EditWaypointModalProps {
   aiModels?: AiModelOption[];
   selectedModelId?: string;
   onSelectModel?: (modelId: string) => void;
+  onOpenSettings?: () => void;
 }
 
 /**
@@ -120,6 +122,7 @@ export const EditWaypointModal: React.FC<EditWaypointModalProps> = ({
   aiModels = [],
   selectedModelId,
   onSelectModel,
+  onOpenSettings,
 }) => {
   const [activeTab, setActiveTab] = useState<'details' | 'alert'>(initialTab);
 
@@ -718,29 +721,44 @@ export const EditWaypointModal: React.FC<EditWaypointModalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    {copywriterModels.length > 0 && (
-                      <select
-                        aria-label="Copywriter AI Model"
-                        value={hasSelectedModel ? selectedModelId : ''}
-                        onChange={(e) => onSelectModel?.(e.target.value)}
-                        disabled={isLoading}
-                        className="bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-sky-400 focus:outline-none cursor-pointer disabled:opacity-50"
-                      >
-                        {!hasSelectedModel && (
-                          <option value="" disabled className="bg-slate-900 text-slate-400">
-                            Select model...
-                          </option>
-                        )}
-                        {groupModelsByProvider(copywriterModels).map((group) => (
-                          <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
-                            {group.models.map((m) => (
-                              <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
-                                {m.name}
+                    {(copywriterModels.length > 0 || onOpenSettings) && (
+                      <div className="flex items-center gap-1">
+                        {copywriterModels.length > 0 && (
+                          <select
+                            aria-label="Copywriter AI Model"
+                            value={hasSelectedModel ? selectedModelId : ''}
+                            onChange={(e) => onSelectModel?.(e.target.value)}
+                            disabled={isLoading}
+                            className="bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-sky-400 focus:outline-none cursor-pointer disabled:opacity-50"
+                          >
+                            {!hasSelectedModel && (
+                              <option value="" disabled className="bg-slate-900 text-slate-400">
+                                Select model...
                               </option>
+                            )}
+                            {groupModelsByProvider(copywriterModels).map((group) => (
+                              <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
+                                {group.models.map((m) => (
+                                  <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
+                                    {m.name}
+                                  </option>
+                                ))}
+                              </optgroup>
                             ))}
-                          </optgroup>
-                        ))}
-                      </select>
+                          </select>
+                        )}
+                        {onOpenSettings && (
+                          <button
+                            type="button"
+                            aria-label="Manage AI models"
+                            title="Manage available AI models"
+                            onClick={onOpenSettings}
+                            className="p-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-slate-400 hover:text-sky-400 hover:border-slate-600 transition-colors cursor-pointer"
+                          >
+                            <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {(title || message || speech) && (

@@ -149,23 +149,38 @@ describe('Account disclosure', () => {
     expect(text(button(app, 'Account'))).toBe('AR');
   });
 
-  function focusHarness(onLogout: (() => void) | null = vi.fn()) {
+  function focusHarness(onLogout: (() => void) | null = vi.fn(), onOpenSettings?: () => void) {
     const documentStub = new EventTarget();
     vi.stubGlobal('document', documentStub);
     const trigger = { focus: vi.fn() };
     const panel = { focus: vi.fn() };
+    const settingsBtn = { focus: vi.fn() };
     const signOut = { focus: vi.fn() };
     const outside = { focus: vi.fn() };
-    const root = { contains: (target: unknown) => target === trigger || target === panel || target === signOut };
-    const app = mount(<AccountMenu user={user} onLogout={onLogout || undefined} />, {
-      createNodeMock: (element: React.ReactElement): object | null => {
-        const props = element.props as { 'aria-label'?: string; role?: string } | undefined;
-        if (element.type === 'button') return props?.['aria-label'] === 'Account' ? trigger : signOut;
-        if (props?.role === 'dialog') return panel;
-        if (element.type === 'div') return root;
-        return null;
-      },
-    });
+    const root = {
+      contains: (target: unknown) =>
+        target === trigger || target === panel || target === settingsBtn || target === signOut,
+    };
+    const app = mount(
+      <AccountMenu
+        user={user}
+        onLogout={onLogout || undefined}
+        onOpenSettings={onOpenSettings}
+      />,
+      {
+        createNodeMock: (element: React.ReactElement): object | null => {
+          const props = element.props as { 'aria-label'?: string; role?: string } | undefined;
+          if (element.type === 'button') {
+            if (props?.['aria-label'] === 'Account') return trigger;
+            if (props?.['aria-label'] === 'Settings') return settingsBtn;
+            return signOut;
+          }
+          if (props?.role === 'dialog') return panel;
+          if (element.type === 'div') return root;
+          return null;
+        },
+      }
+    );
     function dispatch(type: string, target: object, key?: string) {
       const event = new Event(type, { cancelable: true });
       Object.defineProperty(event, 'target', { value: target });
@@ -174,10 +189,14 @@ describe('Account disclosure', () => {
       return event;
     }
     act(() => button(app, 'Account').props.onClick());
-    return { app, trigger, panel, signOut, outside, dispatch, documentStub };
+    return { app, trigger, panel, settingsBtn, signOut, outside, dispatch, documentStub };
   }
 
-  it('focuses sign out on open, leaves Tab native, and restores trigger focus on Escape', () => {
+  it('focuses Settings first when provided, or sign out when Settings is absent, and restores trigger focus on Escape', () => {
+    const withSettings = focusHarness(vi.fn(), vi.fn());
+    expect(withSettings.settingsBtn.focus).toHaveBeenCalledTimes(1);
+    expect(withSettings.signOut.focus).not.toHaveBeenCalled();
+
     const { app, trigger, signOut, dispatch } = focusHarness();
     expect(signOut.focus).toHaveBeenCalledTimes(1);
     expect(dispatch('keydown', signOut, 'Tab').defaultPrevented).toBe(false);
@@ -244,6 +263,19 @@ describe('Single-row AppHeader', () => {
     const app = mount(<AppHeader {...headerProps(auth)} />);
     expect(app.root.findAllByType(AccountMenu)).toHaveLength(0);
     expect(JSON.stringify(app.toJSON())).not.toContain(user.email);
+  });
+
+  it('shows a Settings button in AccountMenu when auth is enabled and directly in header when auth is disabled', () => {
+    const onOpenSettings = vi.fn();
+    const authedApp = mount(<AppHeader {...headerProps({ onOpenSettings })} />);
+    expect(authedApp.root.findAllByProps({ 'aria-label': 'Settings' })).toHaveLength(0);
+    act(() => button(authedApp, 'Account').props.onClick());
+    act(() => button(authedApp, 'Settings').props.onClick());
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    const localApp = mount(<AppHeader {...headerProps({ authEnabled: false, authUser: null, onOpenSettings })} />);
+    act(() => button(localApp, 'Settings').props.onClick());
+    expect(onOpenSettings).toHaveBeenCalledTimes(2);
   });
 
   it('keeps title display/edit paths shrinkable and exposes stable action names', () => {

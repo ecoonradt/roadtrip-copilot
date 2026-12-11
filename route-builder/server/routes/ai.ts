@@ -36,6 +36,7 @@ export const aiRoutes: FastifyPluginAsync<AiPluginOptions> = async (
       }
 
       try {
+        await aiService.assertAvailable(preferredEngine, apiKey);
         await aiService.resolveModelId(modelId, 'copywriter', preferredEngine);
       } catch (err: unknown) {
         if (err instanceof InvalidModelError || (err as { statusCode?: number })?.statusCode === 400) {
@@ -102,6 +103,7 @@ export const aiRoutes: FastifyPluginAsync<AiPluginOptions> = async (
       }
 
       try {
+        await aiService.assertAvailable(preferredEngine, apiKey);
         await aiService.resolveModelId(modelId, 'copywriter', preferredEngine);
       } catch (err: unknown) {
         if (err instanceof InvalidModelError || (err as { statusCode?: number })?.statusCode === 400) {

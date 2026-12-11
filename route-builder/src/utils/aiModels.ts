@@ -5,26 +5,16 @@ export interface ProviderModelGroup {
   models: AiModelOption[];
 }
 
-const REGION_LABEL_PREFIX_RE = /^(?:us-gov|us|global|eu|apac)\s+/i;
-
-function getProfileOrderScore(modelId: string): number {
-  if (modelId.startsWith('us.')) return 100;
-  if (modelId.startsWith('global.')) return 80;
-  if (modelId.startsWith('eu.')) return 60;
-  if (modelId.startsWith('apac.')) return 40;
-  return 10;
-}
-
 function normalizeSortName(name: string, provider: string): string {
-  let cleaned = name.trim().replace(REGION_LABEL_PREFIX_RE, '');
+  let cleaned = name.trim();
   const trimmedProvider = provider.trim();
   if (trimmedProvider) {
     const escapedProvider = trimmedProvider.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    cleaned = cleaned.replace(new RegExp(`^${escapedProvider}\\s+`, 'i'), '');
+    cleaned = cleaned.replace(new RegExp(`^${escapedProvider}(?::|\\s)+`, 'i'), '');
     const firstWord = trimmedProvider.split(/\s+/)[0];
     if (firstWord && firstWord.length >= 3) {
       const escapedFirst = firstWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      cleaned = cleaned.replace(new RegExp(`^${escapedFirst}\\s+`, 'i'), '');
+      cleaned = cleaned.replace(new RegExp(`^${escapedFirst}(?::|\\s)+`, 'i'), '');
     }
   }
   return cleaned.trim() || name.trim();
@@ -33,13 +23,15 @@ function normalizeSortName(name: string, provider: string): string {
 /**
  * Groups AI models with an optional curated "Recommended" section first (ordered by
  * `recommendedRank`), followed by remaining models grouped alphabetically by provider
- * and sorted cleanly by base model name (US profiles before Global profiles).
+ * and sorted naturally by model name.
  */
 export function groupModelsByProvider(models: readonly AiModelOption[]): ProviderModelGroup[] {
   const recommendedModels = models
     .filter((m) => m.recommended)
     .sort((a, b) => {
-      const rankDiff = (a.recommendedRank ?? Number.MAX_SAFE_INTEGER) - (b.recommendedRank ?? Number.MAX_SAFE_INTEGER);
+      const rankDiff =
+        (a.recommendedRank ?? Number.MAX_SAFE_INTEGER) -
+        (b.recommendedRank ?? Number.MAX_SAFE_INTEGER);
       if (rankDiff !== 0) return rankDiff;
       return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
     });
@@ -68,9 +60,6 @@ export function groupModelsByProvider(models: readonly AiModelOption[]): Provide
           { sensitivity: 'base', numeric: true }
         );
         if (nameCmp !== 0) return nameCmp;
-
-        const scoreDiff = getProfileOrderScore(b.id) - getProfileOrderScore(a.id);
-        if (scoreDiff !== 0) return scoreDiff;
 
         return a.id.localeCompare(b.id, undefined, { sensitivity: 'base', numeric: true });
       }),

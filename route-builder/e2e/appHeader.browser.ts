@@ -82,6 +82,7 @@ interface BrowserApi {
   authRequests: number;
   logoutRequests: number;
   savedBodies: unknown[];
+  savedSettingsBodies: unknown[];
   releaseRouting: () => void;
   releaseSave: () => void;
   allowAuth: () => void;
@@ -91,13 +92,15 @@ interface BrowserOptions {
   pointCount: number;
   holdRouting: boolean;
   holdAuth: boolean;
+  authEnabled: boolean;
 }
 
 const test = base.extend<BrowserOptions & { api: BrowserApi }>({
   pointCount: [4, { option: true }],
   holdRouting: [false, { option: true }],
   holdAuth: [false, { option: true }],
-  api: async ({ page, pointCount, holdRouting, holdAuth }, use) => {
+  authEnabled: [true, { option: true }],
+  api: async ({ page, pointCount, holdRouting, holdAuth, authEnabled }, use) => {
     const routeGate = gate(!holdRouting);
     const saveGate = gate(false);
     const authGate = gate(!holdAuth);
@@ -110,10 +113,18 @@ const test = base.extend<BrowserOptions & { api: BrowserApi }>({
       authRequests: 0,
       logoutRequests: 0,
       savedBodies: [],
+      savedSettingsBodies: [],
       releaseRouting: routeGate.release,
       releaseSave: saveGate.release,
       // Existing pending requests stay held; only a new retry is allowed through.
       allowAuth: () => { pendingAuth = false; },
+    };
+    let currentSettings = {
+      schemaVersion: 1,
+      updatedAt: '',
+      enabledModelIds: null as string[] | null,
+      scoutModelId: null as string | null,
+      copywriterModelId: null as string | null,
     };
 
     await page.addInitScript((fileName) => {
@@ -136,6 +147,10 @@ const test = base.extend<BrowserOptions & { api: BrowserApi }>({
         case 'GET /api/auth/status':
           api.authRequests += 1;
           if (pendingAuth) await authGate.promise;
+          if (!authEnabled) {
+            await route.fulfill({ json: { authEnabled: false, authenticated: true, authorized: true, user: null } });
+            return;
+          }
           await route.fulfill({ json: loggedOut ? { ...AUTH_STATUS, authenticated: false, authorized: false, user: null } : AUTH_STATUS });
           return;
         case 'POST /api/auth/logout':
@@ -144,8 +159,77 @@ const test = base.extend<BrowserOptions & { api: BrowserApi }>({
           await route.fulfill({ json: { success: true } });
           return;
         case 'GET /api/ai/status':
-          await route.fulfill({ json: { available: true } });
+          await route.fulfill({
+            json: {
+              available: true,
+              engine: 'openrouter',
+              providerName: 'OpenRouter',
+              defaultScoutModelId: 'google/gemini-4-hydrogen',
+              defaultCopywriterModelId: 'anthropic/claude-haiku-5.5',
+              defaultEnabledModelIds: ['google/gemini-4-hydrogen', 'anthropic/claude-haiku-5.5'],
+              models: [
+                {
+                  id: 'google/gemini-4-hydrogen',
+                  name: 'Gemini 4 Hydrogen',
+                  provider: 'Google',
+                  description: 'Mid-tier multimodal route scout',
+                  role: 'both',
+                  supportsTools: true,
+                  contextLength: 1_048_576,
+                  pricing: { inputPerMillionUsd: 1.5, outputPerMillionUsd: 7.5 },
+                  recommended: true,
+                  recommendedRank: 1,
+                  recommendedBadge: 'Best Overall',
+                },
+                {
+                  id: 'anthropic/claude-haiku-5.5',
+                  name: 'Claude Haiku 5.5',
+                  provider: 'Anthropic',
+                  description: 'Fast alert copywriter',
+                  role: 'both',
+                  supportsTools: true,
+                  contextLength: 200_000,
+                  pricing: { inputPerMillionUsd: 0.1, outputPerMillionUsd: 0.5 },
+                },
+                {
+                  id: 'deepseek/deepseek-v4.1-flash',
+                  name: 'DeepSeek V4.1 Flash',
+                  provider: 'DeepSeek',
+                  description: 'Economical open-weight model',
+                  role: 'both',
+                  supportsTools: true,
+                  contextLength: 128_000,
+                  pricing: { inputPerMillionUsd: 0.3, outputPerMillionUsd: 1.2 },
+                },
+              ],
+            },
+          });
           return;
+        case 'GET /api/settings':
+          await route.fulfill({ json: currentSettings });
+          return;
+        case 'PUT /api/settings': {
+          const body = JSON.parse(request.postData() || '{}') as Record<string, unknown>;
+          api.savedSettingsBodies.push(body);
+          currentSettings = {
+            schemaVersion: 1,
+            updatedAt: '2026-12-11T00:00:00.000Z',
+            enabledModelIds:
+              body.enabledModelIds !== undefined
+                ? (body.enabledModelIds as string[] | null)
+                : currentSettings.enabledModelIds,
+            scoutModelId:
+              body.scoutModelId !== undefined
+                ? (body.scoutModelId as string | null)
+                : currentSettings.scoutModelId,
+            copywriterModelId:
+              body.copywriterModelId !== undefined
+                ? (body.copywriterModelId as string | null)
+                : currentSettings.copywriterModelId,
+          };
+          await route.fulfill({ json: currentSettings });
+          return;
+        }
         case 'GET /api/ai/scout/quick-prompts':
           await route.fulfill({ json: { prompts: [] } });
           return;
@@ -502,6 +586,8 @@ test.describe('Account menu real keyboard and pointer behavior', () => {
       await account.focus();
       await page.keyboard.press('Enter');
       await expectAccountDetails(page);
+      await expect(panel.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+      await page.keyboard.press('Tab');
       await expect(panel.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
       await page.keyboard.press('Enter');
       await expect.poll(() => attempts).toBe(1);
@@ -522,6 +608,8 @@ test.describe('Account menu real keyboard and pointer behavior', () => {
       // Do not focus the trigger again: retry must work from the focus retained through the failed request.
       await page.keyboard.press('Enter');
       await expectAccountDetails(page);
+      await expect(panel.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+      await page.keyboard.press('Tab');
       await expect(panel.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
       await page.keyboard.press('Enter');
       await expect.poll(() => attempts).toBe(2);
@@ -567,3 +655,59 @@ test.describe('Auth recovery browser smoke', () => {
     await assertHeaderGeometry(page, 'recovered auth');
   });
 });
+
+test.describe('Settings modal model curation', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test('opens Settings from Account menu, searches/toggles models, saves, and keeps header intact', async ({ page, api }) => {
+    await page.goto('/');
+    await assertHeaderGeometry(page, 'before opening settings');
+
+    await page.getByRole('button', { name: 'Account', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Account', exact: true }).getByRole('button', { name: 'Settings', exact: true }).click();
+
+    const modal = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await expect(modal).toBeVisible();
+    await assertViewportBounded(modal);
+
+    await modal.getByLabel('Search models').fill('DeepSeek');
+    const deepSeekCheckbox = modal.getByLabel('Enable DeepSeek V4.1 Flash');
+    await expect(deepSeekCheckbox).not.toBeChecked();
+    await deepSeekCheckbox.check();
+    await expect(deepSeekCheckbox).toBeChecked();
+
+    await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(() => api.savedSettingsBodies.length).toBe(1);
+    expect(api.savedSettingsBodies[0]).toMatchObject({
+      enabledModelIds: [
+        'google/gemini-4-hydrogen',
+        'anthropic/claude-haiku-5.5',
+        'deepseek/deepseek-v4.1-flash',
+      ],
+    });
+    await assertHeaderGeometry(page, 'after saving settings');
+
+    // Open Route Scout drawer and confirm the newly enabled model appears in its picker
+    await page.getByRole('button', { name: 'Route Scout', exact: true }).click();
+    const scoutModelSelect = page.getByRole('combobox', { name: 'Route Scout AI Model' });
+    await expect(scoutModelSelect).toBeVisible();
+    await expect(scoutModelSelect.locator('option[value="deepseek/deepseek-v4.1-flash"]')).toHaveCount(1);
+  });
+});
+
+for (const width of [768, 1024]) {
+  test.describe(`Header standalone Settings button at ${width}px (auth disabled)`, () => {
+    test.use({ viewport: { width, height: 800 }, authEnabled: false });
+
+    test(`keeps single-row header geometry with standalone Settings button at ${width}px`, async ({ page, api }) => {
+      await page.goto('/');
+      await expect.poll(() => api.authRequests).toBeGreaterThan(0);
+      const settingsButton = page.getByRole('button', { name: 'Settings', exact: true });
+      await expect(settingsButton).toBeVisible();
+      await assertHeaderGeometry(page, `auth disabled at ${width}px`);
+      await settingsButton.click();
+      await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
+    });
+  });
+}

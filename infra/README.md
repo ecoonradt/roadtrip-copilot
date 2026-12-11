@@ -8,7 +8,7 @@ This directory contains the AWS Cloud Development Kit (CDK) infrastructure as co
 * **App Data Persistence:** Amazon S3 bucket (`AppDataBucket`) holding user itineraries with encryption and non-public access controls.
 * **Backend API & Web Studio:** Bundled Node.js 24 / Fastify server (`NodejsFunction`) with the official AWS Lambda Web Adapter layer (`LambdaAdapterLayerX86`) for streaming HTTP responses without Docker/ECR builds.
 * **Security & Auth:** SSM Parameter Store integration (`/roadtrip-copilot/*`) with KMS decryption, and origin verification header (`x-copilot-origin-verify`) between CloudFront and Lambda.
-* **AI Engine:** Least-privilege Amazon Bedrock foundation model inference permissions (`us.moonshotai.kimi-k3` for Route Scout and `us.amazon.nova-2-lite-v1:0` for Copywriter).
+* **AI Engine:** OpenRouter unified gateway configured via SSM SecureString `/roadtrip-copilot/openrouter-api-key` (`google/gemini-4-hydrogen` default for Route Scout and `anthropic/claude-haiku-5.5` default for Copywriter).
 
 ---
 
@@ -40,7 +40,6 @@ This script:
 In your GitHub repository settings (**Settings -> Secrets and variables -> Actions -> Variables**):
 * Set `AWS_ROLE_ARN` = `arn:aws:iam::<ACCOUNT_ID>:role/roadtrip-copilot-github-actions-deploy`
 * Set `AWS_REGION` = `us-east-2`
-* *(Optional)* Set `ALERT_EMAIL` to subscribe an email address to `PricingRefreshAlertTopic` for weekly Bedrock pricing refresh failure alarms (requires clicking the AWS SNS confirmation link; if unset, no email notifications are sent).
 
 > **Note on GitHub Secrets:** Static `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets are **not required**. Authentication is 100% keyless via short-lived OIDC web identity tokens.
 

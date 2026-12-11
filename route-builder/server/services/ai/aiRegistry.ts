@@ -1,5 +1,5 @@
 import { AiService } from './aiService.js';
-import { AwsBedrockHarnessAdapter } from './bedrock/bedrockService.js';
+import { OpenRouterHarnessAdapter } from './openrouter/openrouterService.js';
 
 /**
  * Composition root for AI provider adapters.
@@ -11,8 +11,8 @@ import { AwsBedrockHarnessAdapter } from './bedrock/bedrockService.js';
  */
 export function createDefaultAiService(): AiService {
   return new AiService({
-    adapters: [new AwsBedrockHarnessAdapter()],
-    primaryAdapterId: 'bedrock',
+    adapters: [new OpenRouterHarnessAdapter()],
+    primaryAdapterId: 'openrouter',
   });
 }
 

@@ -114,7 +114,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
               onSelectModel={onSelectScoutModel}
             />
           );
@@ -124,7 +124,7 @@ describe('Route Scout Drawer & UI Controls', () => {
         // Find the select element by aria-label
         const select = app.root.findByProps({ 'aria-label': 'Route Scout AI Model' });
         expect(select).toBeDefined();
-        expect(select.props.value).toBe('us.moonshotai.kimi-k3');
+        expect(select.props.value).toBe('google/gemini-4-hydrogen');
 
         // Verify options contain only scout or both models
         const options = select.findAllByType('option');
@@ -139,11 +139,11 @@ describe('Route Scout Drawer & UI Controls', () => {
 
         // Trigger change to another model
         act(() => {
-          select.props.onChange({ target: { value: 'us.amazon.nova-pro-v1:0' } });
+          select.props.onChange({ target: { value: 'anthropic/claude-sonnet-5.5' } });
         });
 
         expect(onSelectScoutModel).toHaveBeenCalledTimes(1);
-        expect(onSelectScoutModel).toHaveBeenCalledWith('us.amazon.nova-pro-v1:0');
+        expect(onSelectScoutModel).toHaveBeenCalledWith('anthropic/claude-sonnet-5.5');
       });
 
 
@@ -243,7 +243,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -279,7 +279,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -331,7 +331,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -366,7 +366,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -390,7 +390,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -433,7 +433,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -468,7 +468,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -492,7 +492,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -534,7 +534,7 @@ describe('Route Scout Drawer & UI Controls', () => {
                           },
                         ],
                         sessionId: 's_test_123',
-                        engine: 'bedrock',
+                        engine: 'openrouter',
                       });
                       controller.enqueue(
                         encoder.encode(`event: done\ndata: ${suggestionsBlock}\n\n`)
@@ -572,7 +572,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -613,7 +613,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -633,7 +633,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -657,7 +657,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -677,7 +677,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -721,7 +721,7 @@ describe('Route Scout Drawer & UI Controls', () => {
                             },
                           ],
                           sessionId: 's_test_123',
-                          engine: 'bedrock',
+                          engine: 'openrouter',
                         });
                         controller.enqueue(
                           encoder.encode(`event: done\ndata: ${suggestionsBlock}\n\n`)
@@ -762,7 +762,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -819,7 +819,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -841,7 +841,7 @@ describe('Route Scout Drawer & UI Controls', () => {
               onUpdateWaypoint={vi.fn()}
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
-              selectedModelId="us.moonshotai.kimi-k3"
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });
@@ -912,8 +912,8 @@ describe('Route Scout Drawer & UI Controls', () => {
                   },
                 ],
                 sessionId: 'scout_test_session',
-                engine: 'bedrock',
-                modelId: 'us.moonshotai.kimi-k3',
+                engine: 'openrouter',
+                modelId: 'google/gemini-4-hydrogen',
               });
               const stream = new ReadableStream<Uint8Array>({
                 start(controller) {
@@ -1002,8 +1002,8 @@ describe('Route Scout Drawer & UI Controls', () => {
               onDeleteWaypoint={onDeleteWaypoint}
               onPreviewCoordinate={vi.fn()}
               aiAvailable={true}
-              aiModels={[{ id: 'us.moonshotai.kimi-k3', name: 'Kimi K3', role: 'both', provider: 'Moonshot AI', description: 'Kimi K3' }]}
-              selectedModelId="us.moonshotai.kimi-k3"
+              aiModels={[{ id: 'google/gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', role: 'both', provider: 'Google', description: 'Gemini 4 Hydrogen' }]}
+              selectedModelId="google/gemini-4-hydrogen"
             />
           );
         });

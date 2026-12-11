@@ -7,6 +7,7 @@ import { scoutRoutes, ScoutPluginOptions } from './routes/scout.js';
 import { deviceRoutes, DevicePluginOptions } from './routes/device.js';
 import { itineraryRoutes, ItineraryPluginOptions } from './routes/itineraries.js';
 import { authRoutes, AuthPluginOptions } from './routes/auth.js';
+import { settingsRoutes, SettingsPluginOptions } from './routes/settings.js';
 import { AuthService } from './services/authService.js';
 import { createAuthGuard } from './hooks/authGuard.js';
 
@@ -16,7 +17,8 @@ export interface AppOptions
     ScoutPluginOptions,
     DevicePluginOptions,
     ItineraryPluginOptions,
-    AuthPluginOptions {
+    AuthPluginOptions,
+    SettingsPluginOptions {
   logger?: boolean;
 }
 
@@ -89,6 +91,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
   // Register Route Scout conversational routes
   app.register(scoutRoutes, {
     scoutService: options.scoutService,
+    aiService: options.aiService,
     keepAliveIntervalMs: options.keepAliveIntervalMs,
   });
 
@@ -100,6 +103,11 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
   // Register itinerary storage and discovery routes
   app.register(itineraryRoutes, {
     storageService: options.storageService,
+  });
+
+  // Register per-user settings routes
+  app.register(settingsRoutes, {
+    userSettingsService: options.userSettingsService,
   });
 
   return app;

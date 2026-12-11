@@ -2,8 +2,8 @@ import * as cdk from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_BEDROCK_COPYWRITER_MODEL_ID,
-  DEFAULT_BEDROCK_SCOUT_MODEL_ID,
+  DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID,
+  DEFAULT_OPENROUTER_SCOUT_MODEL_ID,
   RoadtripCopilotCloudStack,
   RoadtripCopilotCloudStackProps,
 } from '../lib/roadtrip-cloud-stack.js';
@@ -129,8 +129,10 @@ describe('RoadtripCopilotCloudStack', () => {
           GOOGLE_PLACES_API_KEY_SSM_PARAM: '/roadtrip-copilot/google-places-api-key',
           BRAVE_SEARCH_API_KEY: '',
           BRAVE_SEARCH_API_KEY_SSM_PARAM: '/roadtrip-copilot/brave-search-api-key',
-          BEDROCK_SCOUT_MODEL_ID: 'us.moonshotai.kimi-k3',
-          BEDROCK_COPYWRITER_MODEL_ID: 'us.amazon.nova-2-lite-v1:0',
+          OPENROUTER_API_KEY: '',
+          OPENROUTER_API_KEY_SSM_PARAM: '/roadtrip-copilot/openrouter-api-key',
+          OPENROUTER_SCOUT_MODEL_ID: 'google/gemini-4-hydrogen',
+          OPENROUTER_COPYWRITER_MODEL_ID: 'anthropic/claude-haiku-5.5',
         }),
       },
     });
@@ -153,8 +155,10 @@ describe('RoadtripCopilotCloudStack', () => {
       googlePlacesApiKeySsmParam: '/roadtrip-copilot/custom-google-places-key',
       braveSearchApiKey: 'custom-brave-search-key',
       braveSearchApiKeySsmParam: '/roadtrip-copilot/custom-brave-search-key',
-      bedrockScoutModelId: 'custom.scout-model',
-      bedrockCopywriterModelId: 'custom.copywriter-model',
+      openRouterApiKey: 'custom-openrouter-key',
+      openRouterApiKeySsmParam: '/roadtrip-copilot/custom-openrouter-key',
+      openRouterScoutModelId: 'custom/scout-model',
+      openRouterCopywriterModelId: 'custom/copywriter-model',
     });
     const template = Template.fromStack(stack);
 
@@ -176,8 +180,10 @@ describe('RoadtripCopilotCloudStack', () => {
           GOOGLE_PLACES_API_KEY_SSM_PARAM: '/roadtrip-copilot/custom-google-places-key',
           BRAVE_SEARCH_API_KEY: 'custom-brave-search-key',
           BRAVE_SEARCH_API_KEY_SSM_PARAM: '/roadtrip-copilot/custom-brave-search-key',
-          BEDROCK_SCOUT_MODEL_ID: 'custom.scout-model',
-          BEDROCK_COPYWRITER_MODEL_ID: 'custom.copywriter-model',
+          OPENROUTER_API_KEY: 'custom-openrouter-key',
+          OPENROUTER_API_KEY_SSM_PARAM: '/roadtrip-copilot/custom-openrouter-key',
+          OPENROUTER_SCOUT_MODEL_ID: 'custom/scout-model',
+          OPENROUTER_COPYWRITER_MODEL_ID: 'custom/copywriter-model',
         }),
       },
     });
@@ -213,6 +219,12 @@ describe('RoadtripCopilotCloudStack', () => {
         braveSearchApiKeySsmParam: '/roadtrip-copilot/',
       }),
     ).toThrow('Invalid SSM parameter path "/roadtrip-copilot/" for braveSearchApiKeySsmParam.');
+
+    expect(() =>
+      createStack({
+        openRouterApiKeySsmParam: '/custom/openrouter-key',
+      }),
+    ).toThrow('Invalid SSM parameter path "/custom/openrouter-key" for openRouterApiKeySsmParam.');
   });
 
   it('grants FastifyApiFunction IAM execution role permissions for SSM parameters and KMS decryption', () => {
@@ -251,68 +263,25 @@ describe('RoadtripCopilotCloudStack', () => {
     });
   });
 
-  it('exports default Bedrock model ID constants', () => {
-    expect(DEFAULT_BEDROCK_SCOUT_MODEL_ID).toBe('us.moonshotai.kimi-k3');
-    expect(DEFAULT_BEDROCK_COPYWRITER_MODEL_ID).toBe('us.amazon.nova-2-lite-v1:0');
+  it('exports default OpenRouter model ID constants', () => {
+    expect(DEFAULT_OPENROUTER_SCOUT_MODEL_ID).toBe('google/gemini-4-hydrogen');
+    expect(DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID).toBe('anthropic/claude-haiku-5.5');
   });
 
-  it('grants FastifyApiFunction IAM execution role permissions for Bedrock models and inference profiles', () => {
+  it('does not grant Bedrock or AWS Price List IAM permissions or provision pricing-refresh resources', () => {
     const stack = createStack();
     const template = Template.fromStack(stack);
 
-    template.hasResourceProperties('AWS::IAM::Policy', {
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
-            Effect: 'Allow',
-            Resource: [
-              {
-                'Fn::Join': [
-                  '',
-                  [
-                    'arn:',
-                    { Ref: 'AWS::Partition' },
-                    ':bedrock:*::foundation-model/*',
-                  ],
-                ],
-              },
-              {
-                'Fn::Join': [
-                  '',
-                  [
-                    'arn:',
-                    { Ref: 'AWS::Partition' },
-                    ':bedrock:*:123456789012:inference-profile/*',
-                  ],
-                ],
-              },
-            ],
-          }),
-        ]),
-      },
-    });
-  });
+    const policies = template.findResources('AWS::IAM::Policy');
+    for (const policy of Object.values(policies)) {
+      const serialized = JSON.stringify(policy.Properties?.PolicyDocument);
+      expect(serialized).not.toContain('bedrock:');
+      expect(serialized).not.toContain('pricing:');
+    }
 
-  it('grants FastifyApiFunction read-only Bedrock availability permissions without widening invoke scope', () => {
-    const stack = createStack();
-    const template = Template.fromStack(stack);
-
-    template.hasResourceProperties('AWS::IAM::Policy', {
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Action: [
-              'bedrock:GetFoundationModelAvailability',
-              'bedrock:ListInferenceProfiles',
-              'bedrock:ListFoundationModels',
-            ],
-            Effect: 'Allow',
-            Resource: '*',
-          }),
-        ]),
-      },
-    });
+    template.resourceCountIs('AWS::Scheduler::Schedule', 0);
+    template.resourceCountIs('AWS::SNS::Topic', 0);
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 0);
   });
 
   it('configures Lambda Function URL with auth NONE and RESPONSE_STREAM invoke mode', () => {
@@ -538,130 +507,9 @@ describe('RoadtripCopilotCloudStack', () => {
     expect(outputKeys).toContain('StaticSiteBucketName');
     expect(outputKeys).toContain('AppDataBucketName');
     expect(outputKeys).toContain('LambdaFunctionUrl');
-    expect(outputKeys).toContain('RefreshBedrockPricingFunctionName');
-    expect(outputKeys).toContain('PricingRefreshAlertTopicArn');
+    expect(outputKeys).not.toContain('RefreshBedrockPricingFunctionName');
+    expect(outputKeys).not.toContain('PricingRefreshAlertTopicArn');
     expect(outputKeys).not.toContain('GitHubActionsRoleArn');
     expect(outputKeys).not.toContain('GitHubActionsUserName');
-  });
-
-  it('provisions RefreshBedrockPricingFunction as a standard Node.js 24 Lambda (512 MB, 60s timeout) with least-privilege IAM', () => {
-    const stack = createStack();
-    const template = Template.fromStack(stack);
-
-    template.resourceCountIs('AWS::SNS::Subscription', 0);
-
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'nodejs24.x',
-      Handler: 'index.handler',
-      MemorySize: 512,
-      Timeout: 60,
-      Architectures: ['x86_64'],
-      Environment: {
-        Variables: Match.objectLike({
-          NODE_ENV: 'production',
-          S3_STORAGE_BUCKET: Match.anyValue(),
-          BEDROCK_SCOUT_MODEL_ID: 'us.moonshotai.kimi-k3',
-          BEDROCK_COPYWRITER_MODEL_ID: 'us.amazon.nova-2-lite-v1:0',
-        }),
-      },
-    });
-
-    // Verify RefreshBedrockPricingFunction IAM policy statements
-    template.hasResourceProperties('AWS::IAM::Policy', {
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Action: ['s3:GetObject', 's3:PutObject'],
-            Effect: 'Allow',
-            Resource: {
-              'Fn::Join': [
-                '',
-                [
-                  { 'Fn::GetAtt': [Match.stringLikeRegexp('^AppDataBucket'), 'Arn'] },
-                  '/pricing/*',
-                ],
-              ],
-            },
-          }),
-          Match.objectLike({
-            Action: ['bedrock:ListFoundationModels', 'bedrock:ListInferenceProfiles'],
-            Effect: 'Allow',
-            Resource: '*',
-          }),
-          Match.objectLike({
-            Action: ['pricing:GetProducts', 'pricing:DescribeServices'],
-            Effect: 'Allow',
-            Resource: '*',
-          }),
-        ]),
-      },
-    });
-
-    // Verify only RefreshBedrockPricingFunction's policy contains pricing:GetProducts (FastifyApiFunction must not)
-    const policies = template.findResources('AWS::IAM::Policy');
-    const pricingPolicies = Object.values(policies).filter((policy) =>
-      JSON.stringify(policy.Properties?.PolicyDocument).includes('pricing:GetProducts'),
-    );
-    expect(pricingPolicies).toHaveLength(1);
-    const attachedRoles = pricingPolicies[0].Properties?.Roles as Array<{ Ref: string }>;
-    expect(attachedRoles).toHaveLength(1);
-    expect(attachedRoles[0].Ref).toMatch(/^RefreshBedrockPricingFunctionServiceRole/);
-  });
-
-  it('schedules RefreshBedrockPricingFunction weekly via EventBridge Scheduler with LambdaInvoke grant and alerts on failure via CloudWatch + SNS', () => {
-    const unconfiguredTemplate = Template.fromStack(createStack());
-    unconfiguredTemplate.resourceCountIs('AWS::SNS::Subscription', 0);
-
-    const stack = createStack({ alertEmail: 'alerts@example.com' });
-    const template = Template.fromStack(stack);
-
-    template.hasResourceProperties('AWS::Scheduler::Schedule', {
-      ScheduleExpression: 'cron(0 6 ? * MON *)',
-      FlexibleTimeWindow: {
-        Mode: 'OFF',
-      },
-      Target: Match.objectLike({
-        RetryPolicy: Match.objectLike({
-          MaximumRetryAttempts: 2,
-        }),
-      }),
-    });
-
-    // Scheduler execution role receives lambda:InvokeFunction permission
-    template.hasResourceProperties('AWS::IAM::Policy', {
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Action: 'lambda:InvokeFunction',
-            Effect: 'Allow',
-          }),
-        ]),
-      },
-    });
-
-    // SNS Alert Topic and optional email subscription
-    template.hasResourceProperties('AWS::SNS::Topic', {
-      DisplayName: 'Roadtrip Co-Pilot Bedrock Pricing Refresh Alerts',
-    });
-    template.hasResourceProperties('AWS::SNS::Subscription', {
-      Protocol: 'email',
-      Endpoint: 'alerts@example.com',
-    });
-
-    // CloudWatch Alarm on RefreshBedrockPricingFunction Errors wired to SNS Topic
-    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
-      MetricName: 'Errors',
-      Namespace: 'AWS/Lambda',
-      Statistic: 'Sum',
-      Period: 300,
-      EvaluationPeriods: 1,
-      Threshold: 1,
-      TreatMissingData: 'notBreaching',
-      AlarmActions: Match.arrayWith([
-        {
-          Ref: Match.stringLikeRegexp('^PricingRefreshAlertTopic'),
-        },
-      ]),
-    });
   });
 });

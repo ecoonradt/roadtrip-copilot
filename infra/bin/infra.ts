@@ -77,17 +77,20 @@ const braveSearchApiKeySsmParam =
   process.env.BRAVE_SEARCH_API_KEY_SSM_PARAM ||
   (app.node.tryGetContext('braveSearchApiKeySsmParam') as string | undefined);
 
-const bedrockScoutModelId =
-  process.env.BEDROCK_SCOUT_MODEL_ID ||
-  (app.node.tryGetContext('bedrockScoutModelId') as string | undefined);
+const openRouterApiKey =
+  app.node.tryGetContext('openRouterApiKey') as string | undefined;
 
-const bedrockCopywriterModelId =
-  process.env.BEDROCK_COPYWRITER_MODEL_ID ||
-  (app.node.tryGetContext('bedrockCopywriterModelId') as string | undefined);
+const openRouterApiKeySsmParam =
+  process.env.OPENROUTER_API_KEY_SSM_PARAM ||
+  (app.node.tryGetContext('openRouterApiKeySsmParam') as string | undefined);
 
-const alertEmail =
-  process.env.ALERT_EMAIL ||
-  (app.node.tryGetContext('alertEmail') as string | undefined);
+const openRouterScoutModelId =
+  process.env.OPENROUTER_SCOUT_MODEL_ID ||
+  (app.node.tryGetContext('openRouterScoutModelId') as string | undefined);
+
+const openRouterCopywriterModelId =
+  process.env.OPENROUTER_COPYWRITER_MODEL_ID ||
+  (app.node.tryGetContext('openRouterCopywriterModelId') as string | undefined);
 
 new RoadtripCopilotCloudStack(app, 'RoadtripCopilotCloudStack', {
   env: { account, region: selectedRegion },
@@ -107,8 +110,9 @@ new RoadtripCopilotCloudStack(app, 'RoadtripCopilotCloudStack', {
   googlePlacesApiKeySsmParam,
   braveSearchApiKey,
   braveSearchApiKeySsmParam,
-  bedrockScoutModelId,
-  bedrockCopywriterModelId,
-  alertEmail,
+  openRouterApiKey,
+  openRouterApiKeySsmParam,
+  openRouterScoutModelId,
+  openRouterCopywriterModelId,
 });
 

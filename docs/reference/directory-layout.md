@@ -37,7 +37,7 @@ roadtrip-copilot/
 │   ├── README.md              # Documentation directory map & architectural taxonomy
 │   ├── IDEAS.md               # Feature backlog and uncommitted ideas (incubator)
 │   ├── projects/              # Major multi-session initiatives (with 3-tier planning & ADRs)
-│   │   ├── route-scout-cloud/ # [ACTIVE PROJECT] Production Cloud Architecture, Auth, Bedrock AI & AWS Deployment
+│   │   ├── route-scout-cloud/ # [ACTIVE PROJECT] Production Cloud Architecture, Auth, OpenRouter AI & AWS Deployment
 │   │   │   ├── route_scout_cloud_architecture.md # Tier 1 Architectural Blueprint
 │   │   │   ├── WORKING_MODEL.md   # Project planning model, vertical-slice protocol & ADR rules
 │   │   │   ├── DECISIONS.md       # ADR Table of Contents & high-level decision index
@@ -57,6 +57,7 @@ roadtrip-copilot/
 │   │   ├── android_auto_multitasking_architecture.md # Coolwalk multitasking model, slot mechanics & design rationale
 │   │   └── directory-layout.md # This repository layout map
 │   ├── tasks/                 # Standalone tactical spike plans & feature experiments
+│   │   ├── openrouter_provider_and_model_settings.md # OpenRouter gateway, Bedrock retirement & per-user model settings
 │   │   └── carapp_notification_experiment_implementation_plan.md # Car App Library notification experiment plan
 │   └── archive/               # Completed historical research & superseded specifications
 │       └── route_builder_research_and_architecture.md # Technical specification & domain architecture
@@ -69,7 +70,7 @@ roadtrip-copilot/
 │   ├── bin/
 │   │   └── infra.ts           # CDK app entrypoint & stack instantiation (selected Region)
 │   ├── lib/
-│   │   └── roadtrip-cloud-stack.ts # CloudFront, S3, Fastify Lambda (LWA streaming), weekly Bedrock pricing refresh Lambda + CloudWatch/SNS alarm, & OIDC stack
+│   │   └── roadtrip-cloud-stack.ts # CloudFront, S3, Fastify Lambda (LWA streaming), & SSM configuration
 │   ├── test/
 │   │   └── roadtrip-cloud-stack.test.ts # Vitest CDK infrastructure assertions
 │   ├── cdk.json               # AWS CDK execution configuration
@@ -91,25 +92,23 @@ roadtrip-copilot/
 │   │   ├── index.ts           # Server entrypoint (listening on 0.0.0.0:3001)
 │   │   ├── loadEnv.ts         # .env loader side-effect module via process.loadEnvFile
 │   │   ├── hooks/             # Fastify preHandler hooks (authGuard.ts dual-mode OIDC + allowlist gate)
-│   │   ├── lambdas/           # Standalone AWS Lambda & CLI entrypoints (each in an isolated subfolder, e.g. refreshBedrockPricing/handler.ts)
-│   │   ├── test-helpers/      # Shared backend test fixtures and harnesses (bedrockFixtures.ts)
-│   │   ├── routes/            # Fastify plugins (auth.ts, routing.ts, ai.ts, device.ts, itineraries.ts, scout.ts)
-│   │   ├── services/          # Business logic (authService, routeService, geocodeService, routeCache, spendMath, deviceService, itineraryStorageService)
-│   │   │   ├── ai/            # Provider-neutral AI abstraction & alert copywriting (aiService, aiRegistry, promptBuilder, schemaParser)
-│   │   │   │   └── bedrock/   # Amazon Bedrock provider implementation (bedrockService, bedrockPricing, bedrockPricingCache)
+│   │   ├── routes/            # Fastify plugins (auth.ts, routing.ts, ai.ts, device.ts, itineraries.ts, scout.ts, settings.ts)
+│   │   ├── services/          # Business logic (authService, routeService, geocodeService, routeCache, spendMath, deviceService, itineraryStorageService, userSettingsService)
+│   │   │   ├── ai/            # Provider-neutral AI abstraction, shared tool helpers & alert copywriting (aiService, aiRegistry, promptBuilder, schemaParser, toolHelpers)
+│   │   │   │   └── openrouter/# OpenRouter provider implementation (openrouterService, openrouterCatalog)
 │   │   │   └── scout/         # Route Scout conversational co-pilot (scoutService, placeId, scoutTools)
 │   │   │       └── tools/     # Grounding, suggestion & web discovery tool modules (corridorTools, geo, scheduleSimulator, suggestionTools, urlSafety, types)
-│   │   └── types/             # Strict TypeScript interfaces (index, auth, routing, ai, scout, spend — 0 any types)
+│   │   └── types/             # Strict TypeScript interfaces (index, auth, routing, ai, scout, settings, spend — 0 any types)
 │   ├── src/                   # React frontend
 │   │   ├── App.tsx            # Main application layout, auth gate & state coordinator
 │   │   ├── test-helpers/      # Shared UI test fixtures and mock harnesses (testHarness.tsx)
 │   │   ├── integration-tests/ # Cross-component React workflow tests (mounted App state cascades)
-│   │   ├── components/        # AppHeader, AccountMenu, AuthGateScreen, DayTabBar, RouteSelectorModal, MapCanvas, TimelineSidebar, SearchBar, EditWaypointModal, ExportModal, RouteScoutDrawer, InlineEdit
+│   │   ├── components/        # AppHeader, AccountMenu, AuthGateScreen, DayTabBar, RouteSelectorModal, SettingsModal, MapCanvas, TimelineSidebar, SearchBar, EditWaypointModal, ExportModal, RouteScoutDrawer, InlineEdit
 │   │   ├── engine/            # cascade.ts (math cascade), googleMapsUrl.ts (chunking), export.ts (V2 JSON), itineraryParser.ts (multi-day import), sampleTrip.ts (in-code sample route factory)
 │   │   ├── services/          # api.ts (HTTP client), aiQueue.ts (concurrency queue)
 │   │   ├── utils/             # itinerarySession.ts (stable trip session identity), aiModels.ts (provider-grouped model sorting)
 │   │   ├── constants/         # aiCopy.ts (provider-neutral AI-disabled UI copy)
-│   │   └── types/             # Frontend data models (auth, routing, ai, scout)
+│   │   └── types/             # Frontend data models (auth, routing, ai, scout, settings)
 │   └── e2e/                   # Playwright header/account/session checks (*.browser.ts). Vitest files live next to the modules they test.
 └── app/
     ├── build.gradle.kts       # App module dependencies & SDK config
