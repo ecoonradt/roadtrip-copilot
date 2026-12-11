@@ -50,11 +50,14 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-          cache-dependency-path: infra/package-lock.json
+          cache-dependency-path: |
+            route-builder/package-lock.json
+            infra/package-lock.json
 
       - name: Install dependencies
-        working-directory: infra
-        run: npm ci
+        run: |
+          cd route-builder && npm ci
+          cd ../infra && npm ci
 
       - name: Build, test, and synthesize CloudFormation
         working-directory: infra
