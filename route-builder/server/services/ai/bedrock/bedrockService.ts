@@ -77,32 +77,27 @@ export const RECOMMENDED_BEDROCK_SCOUT_TIERS: readonly RecommendedBedrockTier[] 
   {
     rank: 1,
     badge: 'Best Overall',
-    foundationIds: ['anthropic.claude-sonnet-5-5', 'anthropic.claude-sonnet-5', 'anthropic.claude-sonnet-4-6'],
+    foundationIds: ['xai.grok-4.7', 'xai.grok-4.6'],
   },
   {
     rank: 2,
     badge: 'Deep Planning',
-    foundationIds: [
-      'anthropic.claude-opus-5-5',
-      'anthropic.claude-opus-5',
-      'anthropic.claude-opus-4-8',
-      'anthropic.claude-opus-4-7',
-    ],
-  },
-  {
-    rank: 3,
-    badge: 'Thorough Research',
     foundationIds: ['moonshotai.kimi-k3'],
   },
   {
+    rank: 3,
+    badge: 'Best Value',
+    foundationIds: ['moonshotai.kimi-k2.5', 'moonshot.kimi-k2-thinking'],
+  },
+  {
     rank: 4,
-    badge: 'Balanced Frontier',
-    foundationIds: ['openai.gpt-6.2-sol', 'openai.gpt-6-sol', 'openai.gpt-6.1-terra'],
+    badge: 'Strong & Economical',
+    foundationIds: ['deepseek.v3.2', 'deepseek.v3-v1:0'],
   },
   {
     rank: 5,
     badge: 'Fast & Budget',
-    foundationIds: ['anthropic.claude-haiku-5-5', 'anthropic.claude-haiku-4-5-20251001-v1:0'],
+    foundationIds: ['qwen.qwen3-235b-a22b-2507-v1:0', 'mistral.mistral-large-3-675b-instruct'],
   },
   {
     rank: 6,
