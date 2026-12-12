@@ -121,6 +121,15 @@ The application works with zero configuration by default in an AWS environment. 
 | `OPENROUTER_EXCLUDED_MODEL_IDS` | *(None)* | Optional comma-separated list of OpenRouter model IDs to exclude from catalog discovery. |
 | `GOOGLE_PLACES_API_KEY` | *(None)* | Google Places API (New) key for Route Scout `resolve_and_standardize_place` tool (or resolved at runtime from SSM SecureString `/roadtrip-copilot/google-places-api-key`). |
 | `BRAVE_SEARCH_API_KEY` | *(None)* | Brave Search API key for Route Scout `search_web` tool (or resolved at runtime from SSM SecureString `/roadtrip-copilot/brave-search-api-key`). |
+| `SPEND_LEDGER_LOCAL_DIR` | `../itineraries/.spend` | Directory for local per-user spend ledgers when `S3_STORAGE_BUCKET` is unset. |
+| `GOOGLE_PLACES_COST_USD` | `0.035` | Optional per-call USD list rate override for Google Places HTTP 2xx tool calls. |
+| `BRAVE_SEARCH_COST_USD` | `0.005` | Optional per-call USD list rate override for Brave Search HTTP 2xx tool calls. |
+| `LAMBDA_GB_SECOND_USD` | `0.0000166667` | Optional AWS Lambda compute list-rate override (USD per GB-second) in cloud spend metering. |
+| `LAMBDA_REQUEST_USD` | `0.0000002` | Optional AWS Lambda request list-rate override (USD per request) in cloud spend metering. |
+| `S3_GET_OR_HEAD_USD` | `0.0000004` | Optional Amazon S3 GET/HEAD request list-rate override in cloud spend metering. |
+| `S3_PUT_OR_LIST_USD` | `0.000005` | Optional Amazon S3 PUT/LIST request list-rate override in cloud spend metering. |
+| `CLOUDFRONT_REQUEST_USD` | `0.000001` | Optional Amazon CloudFront request list-rate override in cloud spend metering. |
+| `CLOUDFRONT_EGRESS_GIB_USD` | `0.085` | Optional Amazon CloudFront egress list-rate override (USD per GiB) in cloud spend metering. |
 | `AWS_REGION` | *(SDK credential chain)* | AWS region for S3 and SSM clients. Deployment uses `us-east-2`. |
 | `NODE_ENV` | `development` | Set to `production` for production builds. |
 
@@ -138,6 +147,7 @@ npm run test:backend  # server/ only
 npm run test:browser  # Browser geometry, account interactions, and session recovery
 npm run typecheck     # Typecheck both production code and test suites
 npm run build         # Production compile (client Vite bundle + backend tsc)
+npm run spend -- --local   # Inspect local spend ledger (or --cloud for S3 spend.json)
 ```
 
 Browser tests require Node.js 24+ and a one-time `npx playwright install chromium` (on Linux CI, use `npx playwright install --with-deps chromium`). They start their own frontend on `127.0.0.1:5174`, use local API fixtures, and need no running backend, AWS credentials, or Google sign-in. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use an existing compatible Chromium executable instead. These tests run separately from `npm test` and the unified CI script.

@@ -8,6 +8,7 @@ import { deviceRoutes, DevicePluginOptions } from './routes/device.js';
 import { itineraryRoutes, ItineraryPluginOptions } from './routes/itineraries.js';
 import { authRoutes, AuthPluginOptions } from './routes/auth.js';
 import { settingsRoutes, SettingsPluginOptions } from './routes/settings.js';
+import { spendRoutes, SpendPluginOptions } from './routes/spend.js';
 import { AuthService } from './services/authService.js';
 import { createAuthGuard } from './hooks/authGuard.js';
 import {
@@ -15,10 +16,7 @@ import {
   resolveTrackedSpendOperation,
   runWithSpendTurnContext,
 } from './services/spendInfraMeter.js';
-import {
-  SpendLedgerService,
-  type ISpendLedgerService,
-} from './services/spendLedgerService.js';
+import { SpendLedgerService } from './services/spendLedgerService.js';
 import type { TurnStatus } from './types/spend.js';
 
 declare module 'fastify' {
@@ -34,9 +32,9 @@ export interface AppOptions
     DevicePluginOptions,
     ItineraryPluginOptions,
     AuthPluginOptions,
-    SettingsPluginOptions {
+    SettingsPluginOptions,
+    SpendPluginOptions {
   logger?: boolean;
-  spendLedgerService?: ISpendLedgerService;
 }
 
 function isRequestAborted(
@@ -211,6 +209,11 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
   // Register per-user settings routes
   app.register(settingsRoutes, {
     userSettingsService: options.userSettingsService,
+  });
+
+  // Register authenticated per-user spend ledger inspection route
+  app.register(spendRoutes, {
+    spendLedgerService,
   });
 
   return app;

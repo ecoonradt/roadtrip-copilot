@@ -21,6 +21,7 @@
     "test:frontend": "vitest run src",
     "test:backend": "vitest run server",
     "test:browser": "playwright test",
+    "spend": "bash ../scripts/check_spend.sh",
     "preview": "vite preview"
   },
   "dependencies": {
