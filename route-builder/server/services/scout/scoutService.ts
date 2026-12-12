@@ -75,6 +75,9 @@ function buildScoutContextBlock(request: ScoutChatRequest): string {
         if (wp.notification) {
           contextBlock += ` | Alert: "${wp.notification.title}" / Voice: "${wp.notification.speech}"`;
         }
+        if (tripContext.waypoints.length >= 2 && idx === tripContext.waypoints.length - 1) {
+          contextBlock += ` | [FINAL STOP OF DAY]`;
+        }
         contextBlock += `\n`;
       });
     }
@@ -119,11 +122,18 @@ function buildScoutContextBlock(request: ScoutChatRequest): string {
 
     const otherWps = tripContext.waypoints.filter((w) => w.id !== scope.waypointId);
     if (otherWps.length > 0) {
+      const finalWpId =
+        tripContext.waypoints.length >= 2
+          ? tripContext.waypoints[tripContext.waypoints.length - 1].id
+          : null;
       contextBlock += `\nOTHER STOPS ON THIS LEG FOR CONTEXT:\n`;
       otherWps.forEach((wp) => {
-        contextBlock += `  - ${wp.name} (${wp.type}) @ ${wp.lat.toFixed(4)}, ${wp.lng.toFixed(4)}`;
+        contextBlock += `  - [${wp.id}] ${wp.name} (${wp.type}) @ ${wp.lat.toFixed(4)}, ${wp.lng.toFixed(4)}`;
         if (wp.notification) {
           contextBlock += ` | Alert: "${wp.notification.title}"`;
+        }
+        if (finalWpId && wp.id === finalWpId) {
+          contextBlock += ` | [FINAL STOP OF DAY]`;
         }
         contextBlock += `\n`;
       });
@@ -142,6 +152,7 @@ GUIDELINES:
 2. NEVER claim you already modified or added a waypoint yourself—the human driver always has final 1-click approval. Emitting structured waypoint suggestion cards IS how you offer verified options for the driver's 1-click preview and approval (it never modifies the route automatically). Do NOT ask "Would you like me to add any of these?" or "Say the go-ahead and I'll prepare coordinates" without already emitting the verified suggestion cards when the driver asks for stop recommendations or route fixes.
 3. Keep responses conversational, concise, and helpful (typically 2-4 focused paragraphs).
 4. When you recommend adding new stops, updating an existing waypoint's coordinates/dwell, or deleting a redundant or broken waypoint, ALWAYS emit structured suggestion actions with verified coordinates, dwell times, and alert copy. You are ABLE to emit multiple suggestion cards when genuinely appropriate (for instance, recommending 2-3 verified stops along the corridor, or updating a stop AND adding a viewpoint). Do not force or spam multiple cards when a single targeted recommendation or simple reassurance is sufficient.
+   - CRITICAL ORDERING RULE FOR add_waypoint: Whenever you propose adding an en-route stop on a day with 2+ existing stops, ALWAYS set insertAfterWaypointId to the exact [id] of the immediately preceding waypoint along the driving route—never omit it and never point it at the [FINAL STOP OF DAY]. When adding multiple stops along the same leg, order the actions chronologically from origin toward destination, give each added stop a snake_case newId, and chain each subsequent stop's insertAfterWaypointId to the preceding stop's newId.
 5. If no waypoint actions are needed (e.g. general questions or reassurance), do not emit suggestion actions or a json:suggestions block.
 6. DRIVE-BY WAYPOINTS MUST NEVER LEAVE THE HIGHWAY:
    - A drive-by waypoint (or scenic pull-off intended as an in-transit notification trigger with 0m dwell) exists purely to trigger spoken audio or heads-up alerts from the app as the driver passes by.

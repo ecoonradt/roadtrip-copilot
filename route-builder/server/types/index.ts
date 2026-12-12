@@ -5,8 +5,17 @@ export interface GeocodeResult {
   name?: string;
   placeName?: string;
   address?: string;
+  googlePlaceId?: string;
   category?: 'origin' | 'destination' | 'scenic_pull_off' | 'scenic_drive_by' | 'meal' | 'fuel' | 'lodging' | 'stop';
   boundingBox?: [number, number, number, number]; // [south, north, west, east]
+}
+
+export interface PlaceAutocompleteSuggestion {
+  placeId: string;
+  mainText: string;
+  secondaryText?: string;
+  displayName: string;
+  category?: GeocodeResult['category'];
 }
 
 export interface NominatimAddress {

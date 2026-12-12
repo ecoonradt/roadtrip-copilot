@@ -6,15 +6,15 @@ export const DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID = 'anthropic/claude-haiku-5.
 export const DEFAULT_ENABLED_OPENROUTER_MODEL_IDS: readonly string[] = [
   'google/gemini-4-hydrogen',
   'anthropic/claude-haiku-5.5',
-  'anthropic/claude-sonnet-5.5',
-  'openai/gpt-6.2-sol',
-  'x-ai/grok-4.7',
-  'openai/gpt-6-luna',
-  'google/gemini-3.8-flash',
-  'google/gemini-4-neon',
-  'anthropic/claude-opus-5.5',
-  'deepseek/deepseek-v4.1-flash',
-  'moonshotai/kimi-k3.1-pro',
+  '~anthropic/claude-sonnet-latest',
+  '~openai/gpt-sol-latest',
+  '~x-ai/grok-latest',
+  '~deepseek/deepseek-flash-latest',
+  '~google/gemini-hydrogen-latest',
+  '~anthropic/claude-haiku-latest',
+  '~google/gemini-flash-latest',
+  '~openai/gpt-luna-latest',
+  '~moonshotai/kimi-pro-latest',
 ];
 
 export interface RecommendedOpenRouterTier {
@@ -25,10 +25,10 @@ export interface RecommendedOpenRouterTier {
 
 export const RECOMMENDED_OPENROUTER_TIERS: readonly RecommendedOpenRouterTier[] = [
   { rank: 1, badge: 'Best Overall', modelId: 'google/gemini-4-hydrogen' },
-  { rank: 2, badge: 'Deep Planning', modelId: 'anthropic/claude-sonnet-5.5' },
-  { rank: 3, badge: 'Strong Reasoning', modelId: 'openai/gpt-6.2-sol' },
-  { rank: 4, badge: 'Fast & Capable', modelId: 'x-ai/grok-4.7' },
-  { rank: 5, badge: 'Best Value', modelId: 'deepseek/deepseek-v4.1-flash' },
+  { rank: 2, badge: 'Deep Planning', modelId: '~anthropic/claude-sonnet-latest' },
+  { rank: 3, badge: 'Strong Reasoning', modelId: '~openai/gpt-sol-latest' },
+  { rank: 4, badge: 'Fast & Capable', modelId: '~x-ai/grok-latest' },
+  { rank: 5, badge: 'Best Value', modelId: '~deepseek/deepseek-flash-latest' },
   { rank: 6, badge: 'Fast Copywriter', modelId: 'anthropic/claude-haiku-5.5' },
 ];
 
@@ -79,11 +79,21 @@ const PROVIDER_DISPLAY_NAMES: Readonly<Record<string, string>> = Object.freeze({
   'z-ai': 'Zhipu AI',
   minimax: 'MiniMax',
   nvidia: 'NVIDIA',
+  unbiased: 'Unbiased',
+});
+
+const VENDOR_PREFIX_ALIASES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'x-ai': ['spacexsi', 'spacex', 'xai', 'x.ai'],
+  'z-ai': ['z.ai', 'zai', 'zhipu'],
+  moonshotai: ['moonshot'],
+  mistralai: ['mistral'],
+  'meta-llama': ['meta'],
 });
 
 export function formatOpenRouterProvider(modelId: string): string {
   const slashIdx = modelId.indexOf('/');
-  const prefix = (slashIdx > 0 ? modelId.slice(0, slashIdx) : 'other').toLowerCase();
+  const rawPrefix = (slashIdx > 0 ? modelId.slice(0, slashIdx) : 'other').toLowerCase();
+  const prefix = rawPrefix.replace(/^~+/, '') || 'other';
   const mapped = PROVIDER_DISPLAY_NAMES[prefix];
   if (mapped) return mapped;
   return prefix
@@ -102,9 +112,14 @@ function cleanDisplayName(rawName: unknown, modelId: string, provider: string): 
   const colonIdx = trimmed.indexOf(':');
   if (colonIdx > 0 && colonIdx < 24) {
     const prefix = trimmed.slice(0, colonIdx).trim().toLowerCase();
+    const rawSlugPrefix = (modelId.split('/')[0] ?? '').toLowerCase();
+    const canonicalSlugPrefix = rawSlugPrefix.replace(/^~+/, '');
+    const extraAliases = VENDOR_PREFIX_ALIASES[canonicalSlugPrefix] ?? [];
     if (
       prefix === provider.toLowerCase() ||
-      prefix === modelId.split('/')[0]?.toLowerCase()
+      prefix === rawSlugPrefix ||
+      prefix === canonicalSlugPrefix ||
+      extraAliases.includes(prefix)
     ) {
       const rest = trimmed.slice(colonIdx + 1).trim();
       if (rest) return rest;

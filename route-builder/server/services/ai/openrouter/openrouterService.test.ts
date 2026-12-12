@@ -238,6 +238,33 @@ describe('OpenRouterHarnessAdapter', () => {
         role: 'copywriter',
         supportsTools: false,
       });
+
+      const collapsedLatest = normalizeOpenRouterModels([
+        {
+          id: '~anthropic/claude-sonnet-latest',
+          name: 'Anthropic: Claude Sonnet Latest',
+          architecture: { output_modalities: ['text'] },
+          pricing: { prompt: '0.000003', completion: '0.000015' },
+          supported_parameters: ['tools'],
+        },
+        {
+          id: 'x-ai/grok-4.7',
+          name: 'SpaceXSI: Grok 4.7',
+          architecture: { output_modalities: ['text'] },
+          pricing: { prompt: '0.000002', completion: '0.000006' },
+          supported_parameters: ['tools'],
+        },
+      ]);
+      expect(collapsedLatest[0]).toMatchObject({
+        provider: 'Anthropic',
+        name: 'Claude Sonnet Latest',
+        recommended: true,
+        recommendedBadge: 'Deep Planning',
+      });
+      expect(collapsedLatest[1]).toMatchObject({
+        provider: 'xAI',
+        name: 'Grok 4.7',
+      });
     });
 
     it('caches GET /api/v1/models and validates model role eligibility', async () => {

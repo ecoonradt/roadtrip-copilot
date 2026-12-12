@@ -1,11 +1,23 @@
 import React from 'react';
 import * as renderer from 'react-test-renderer';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TimelineSidebar } from './TimelineSidebar';
 import { calculateTimelineCascade } from '../engine/cascade';
 import type { Waypoint } from '../types/routing';
+import { TEST_MOCK_MODELS } from '../test-helpers/aiFixtures';
+
+const generateBatchMock = vi.fn();
+vi.mock('../services/api', () => ({
+  generateBatchCopilotAlerts: (...args: unknown[]) => generateBatchMock(...args),
+  autocompletePlaces: vi.fn().mockResolvedValue([]),
+  fetchPlaceDetails: vi.fn(),
+}));
 
 describe('TimelineSidebar estimated arrival time (ETA) display', () => {
+  beforeEach(() => {
+    generateBatchMock.mockReset();
+  });
+
   const waypoints: Waypoint[] = [
     {
       id: 'wp_phx',
@@ -144,5 +156,57 @@ describe('TimelineSidebar estimated arrival time (ETA) display', () => {
 
     expect(tree).toContain('Add First Stop');
     expect(tree).not.toMatch(/sample/i);
+  });
+
+  it('keeps batch AI Alerts error visible in role="alert" banner until manually dismissed', async () => {
+    generateBatchMock.mockRejectedValueOnce(new Error('OpenRouter request failed: token limit exceeded'));
+    const cascadeResult = calculateTimelineCascade({
+      baseDate: '2026-10-09',
+      departureTime: '09:00:00',
+      waypoints,
+    });
+
+    let component!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      component = renderer.create(
+        <TimelineSidebar
+          waypoints={waypoints}
+          cascadeResult={cascadeResult}
+          isLoadingRoute={false}
+          onDeleteWaypoint={vi.fn()}
+          onUpdateWaypoint={vi.fn()}
+          onBatchUpdateWaypoints={vi.fn()}
+          onMoveWaypoint={vi.fn()}
+          onClearAll={vi.fn()}
+          onSelectLocation={vi.fn()}
+          aiAvailable={true}
+          aiModels={TEST_MOCK_MODELS}
+          selectedModelId="anthropic/claude-haiku-5.5"
+        />
+      );
+    });
+
+    const textOf = (node: renderer.ReactTestInstance): string =>
+      node.children
+        .map((c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : textOf(c)))
+        .join('');
+
+    const aiAlertsBtn = component.root.find(
+      (n) => n.type === 'button' && textOf(n).includes('AI Alerts')
+    );
+
+    await renderer.act(async () => {
+      await aiAlertsBtn.props.onClick();
+    });
+
+    const alertBanner = component.root.findByProps({ role: 'alert' });
+    expect(textOf(alertBanner)).toContain('token limit exceeded');
+
+    const dismissBtn = component.root.findByProps({ 'aria-label': 'Dismiss AI alert error' });
+    renderer.act(() => {
+      dismissBtn.props.onClick();
+    });
+
+    expect(component.root.findAllByProps({ role: 'alert' })).toHaveLength(0);
   });
 });

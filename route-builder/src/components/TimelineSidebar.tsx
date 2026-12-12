@@ -141,6 +141,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
   } | null>(null);
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
 
   // Drag resizing handlers
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -212,6 +213,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
     if (waypoints.length === 0 || isBatchGenerating || !hasSelectedCopywriterModel) return;
 
     setIsBatchGenerating(true);
+    setBatchError(null);
     setBatchProgress(`Generating alerts for ${waypoints.length} stops...`);
 
     try {
@@ -263,11 +265,11 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
       }
 
       setBatchProgress(`Created alerts for all ${Object.keys(batchResult.alerts).length} stops!`);
-      setTimeout(() => setBatchProgress(null), 3000);
+      setTimeout(() => setBatchProgress(null), 3500);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Batch generation failed';
-      setBatchProgress(`Error: ${msg}`);
-      setTimeout(() => setBatchProgress(null), 4000);
+      setBatchProgress(null);
+      setBatchError(msg);
     } finally {
       setIsBatchGenerating(false);
     }
@@ -438,6 +440,23 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
         {batchProgress && (
           <div className="mt-2 text-[11px] text-sky-300 font-mono text-center bg-sky-950/50 border border-sky-800/60 rounded-lg py-1 px-2 animate-pulse">
             {batchProgress}
+          </div>
+        )}
+
+        {batchError && (
+          <div
+            role="alert"
+            className="mt-2 text-[11px] text-rose-200 bg-rose-950/75 border border-rose-800/70 rounded-lg py-1.5 px-2.5 flex items-start justify-between gap-2 select-text"
+          >
+            <span className="leading-snug break-words">{batchError}</span>
+            <button
+              type="button"
+              aria-label="Dismiss AI alert error"
+              onClick={() => setBatchError(null)}
+              className="text-rose-300 hover:text-white font-semibold shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
         )}
       </div>

@@ -41,7 +41,7 @@ export {
 const DEFAULT_OPENROUTER_SSM_PARAM = '/roadtrip-copilot/openrouter-api-key';
 const CONFIG_CACHE_TTL_MS = 5 * 60 * 1000;
 const LOAD_RETRY_COOLDOWN_MS = 30 * 1000;
-const DEFAULT_GENERATE_MAX_TOKENS = 2048;
+const DEFAULT_GENERATE_MAX_TOKENS = 16384;
 
 export interface OpenRouterAdapterOptions {
   apiKey?: string;

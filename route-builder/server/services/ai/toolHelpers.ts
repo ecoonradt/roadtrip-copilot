@@ -2,7 +2,7 @@ import type { ToolDeclaration } from '../../types/ai.js';
 
 export const MAX_TOOL_ITERATIONS = 10;
 export const MAX_TOOLS_PER_ITERATION = 8;
-export const SCOUT_MAX_TOKENS = 8192;
+export const SCOUT_MAX_TOKENS = 16384;
 
 export const TOOL_BUDGET_REACHED_NUDGE =
   'You have reached the tool call budget for this turn. Do NOT request any additional tools. ' +

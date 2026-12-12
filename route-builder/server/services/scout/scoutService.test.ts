@@ -925,10 +925,13 @@ I have framed this as a candidate update below to convert your focused Gallup fu
           expect(options?.systemPrompt).toContain('MISSION & ROLE:');
           expect(options?.messages?.length).toBeGreaterThan(0);
 
+          expect(options?.systemPrompt).toContain('CRITICAL ORDERING RULE FOR');
+          expect(options?.systemPrompt).toContain('[FINAL STOP OF DAY]');
           await dispatcher('propose_waypoint_actions', {
             actions: [
               {
                 action: 'add_waypoint',
+                insertAfterWaypointId: 'wp_depart',
                 name: 'Mohawk Valley Welcome Center',
                 place_name: 'Mohawk Valley Welcome Center',
                 type: 'scenic_pull_off',

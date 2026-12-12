@@ -1047,7 +1047,163 @@ describe('Route Scout Drawer & UI Controls', () => {
         expect(removedButton?.props.disabled).toBe(true);
       });
 
+      it('resolves chained newId -> insertAfterWaypointId when suggestions are clicked out of order', async () => {
+        const onAddWaypoint = vi.fn().mockReturnValue('created_wp_id');
 
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockImplementation((url: string) => {
+            if (url.includes('/api/ai/scout/quick-prompts')) {
+              return Promise.resolve({ ok: true, json: async () => [] });
+            }
+            if (url.includes('/api/ai/scout/chat/stream')) {
+              const encoder = new TextEncoder();
+              const suggestionsBlock = JSON.stringify({
+                reply: 'Here are two stops in geographic order.',
+                suggestions: [
+                  {
+                    id: 'sug_add_1',
+                    newId: 'new_mohawk',
+                    action: 'add_waypoint',
+                    name: 'Mohawk Valley Welcome Center',
+                    type: 'scenic_pull_off',
+                    lat: 42.944,
+                    lng: -74.365,
+                    dwell_minutes: 25,
+                    insertAfterWaypointId: 'wp_origin',
+                    reason: 'First corridor stop.',
+                  },
+                  {
+                    id: 'sug_add_2',
+                    newId: 'new_chittenango',
+                    action: 'add_waypoint',
+                    name: 'Chittenango Falls State Park',
+                    type: 'scenic_pull_off',
+                    lat: 42.977,
+                    lng: -75.842,
+                    dwell_minutes: 30,
+                    insertAfterWaypointId: 'new_mohawk',
+                    reason: 'Second corridor stop after Mohawk.',
+                  },
+                ],
+                sessionId: 'scout_chain_session',
+                engine: 'openrouter',
+                modelId: 'google/gemini-4-hydrogen',
+              });
+              const stream = new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(encoder.encode(`event: done\ndata: ${suggestionsBlock}\n\n`));
+                  controller.close();
+                },
+              });
+              return Promise.resolve({
+                ok: true,
+                status: 200,
+                headers: new Headers({ 'content-type': 'text/event-stream' }),
+                body: stream,
+              });
+            }
+            return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+          })
+        );
+
+        const tripTwoStops: ParsedTrip = {
+          tripName: 'OpenRouter Test',
+          isMultiDay: false,
+          days: [
+            {
+              dayNumber: 1,
+              title: 'Day 1',
+              date: '2026-12-21',
+              origin: 'Albany, NY',
+              destination: 'Skaneateles, NY',
+              departureTime: '09:00:00',
+              waypoints: [
+                {
+                  id: 'wp_origin',
+                  name: 'Origin',
+                  type: 'origin',
+                  lat: 42.74,
+                  lng: -73.82,
+                  dwell_minutes: 0,
+                  trigger_radius_miles: 0.5,
+                },
+                {
+                  id: 'wp_skaneateles',
+                  name: 'Village of Skaneateles',
+                  type: 'scenic_pull_off',
+                  lat: 42.94,
+                  lng: -76.42,
+                  dwell_minutes: 15,
+                  trigger_radius_miles: 0.5,
+                },
+              ],
+            },
+          ],
+        };
+
+        let drawer!: ReactTestRenderer;
+        await act(async () => {
+          drawer = create(
+            <RouteScoutDrawer
+              isOpen={true}
+              onClose={vi.fn()}
+              trip={tripTwoStops}
+              activeDayIndex={0}
+              activeDay={tripTwoStops.days[0]}
+              waypoints={tripTwoStops.days[0].waypoints}
+              scope={{ type: 'day', dayNumber: 1 }}
+              onChangeScope={vi.fn()}
+              onAddWaypoint={onAddWaypoint}
+              onUpdateWaypoint={vi.fn()}
+              onDeleteWaypoint={vi.fn()}
+              onPreviewCoordinate={vi.fn()}
+              aiAvailable={true}
+              aiModels={[
+                {
+                  id: 'google/gemini-4-hydrogen',
+                  name: 'Gemini 4 Hydrogen',
+                  role: 'both',
+                  provider: 'Google',
+                  description: 'Gemini 4 Hydrogen',
+                },
+              ]}
+              selectedModelId="google/gemini-4-hydrogen"
+            />
+          );
+        });
+        mounted.push(drawer);
+
+        const textarea = drawer.root.findByType('textarea');
+        await act(async () => {
+          textarea.props.onChange({ target: { value: 'Suggest scenic stops' } });
+        });
+        const form = drawer.root.findByType('form');
+        await act(async () => {
+          form.props.onSubmit({ preventDefault: vi.fn() });
+        });
+
+        const addButtons = drawer.root
+          .findAllByType('button')
+          .filter((b) => b.findAllByType('span').some((s) => s.children.includes('Add to Day')));
+        expect(addButtons).toHaveLength(2);
+
+        // Click the second suggestion BEFORE the first: must fall back through new_mohawk -> wp_origin
+        await act(async () => {
+          addButtons[1].props.onClick();
+        });
+        expect(onAddWaypoint).toHaveBeenCalledTimes(1);
+        expect(onAddWaypoint.mock.calls[0][0].name).toBe('Chittenango Falls State Park');
+        expect(onAddWaypoint.mock.calls[0][0].insertAfterWaypointId).toBe('wp_origin');
+
+        // Clicking the first suggestion still anchors to wp_origin
+        await act(async () => {
+          addButtons[0].props.onClick();
+        });
+        expect(onAddWaypoint).toHaveBeenCalledTimes(2);
+        expect(onAddWaypoint.mock.calls[1][0].name).toBe('Mohawk Valley Welcome Center');
+        expect(onAddWaypoint.mock.calls[1][0].insertAfterWaypointId).toBe('wp_origin');
+      });
     });
   });
 });

@@ -15,8 +15,17 @@ export interface GeocodeResult {
   name?: string;
   placeName?: string;
   address?: string;
+  googlePlaceId?: string;
   category?: WaypointType;
   boundingBox?: [number, number, number, number];
+}
+
+export interface PlaceAutocompleteSuggestion {
+  placeId: string;
+  mainText: string;
+  secondaryText?: string;
+  displayName: string;
+  category?: WaypointType;
 }
 
 export interface WaypointNotification {

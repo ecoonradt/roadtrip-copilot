@@ -1,5 +1,10 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { GeocodeService, defaultGeocodeService } from '../services/geocodeService.js';
+import {
+  GeocodeService,
+  GeocodeUnavailableError,
+  InvalidPlaceIdError,
+  defaultGeocodeService,
+} from '../services/geocodeService.js';
 import { RouteService, defaultRouteService } from '../services/routeService.js';
 
 export interface RoutingPluginOptions {
@@ -11,9 +16,41 @@ interface GeocodeQuery {
   q?: string;
 }
 
+interface AutocompleteQuery {
+  q?: string;
+  sessionToken?: string;
+}
+
+interface PlaceDetailsQuery {
+  placeId?: string;
+  sessionToken?: string;
+}
+
 interface RouteQuery {
   coords?: string;
   calibration?: string;
+}
+
+interface ErrorReply {
+  status: (code: number) => { send: (body: { error: string }) => unknown };
+}
+
+function sendPlacesError(
+  fastify: FastifyInstance,
+  reply: ErrorReply,
+  err: unknown,
+  contextLabel: string
+) {
+  const message = err instanceof Error ? err.message : 'Unknown geocoding error';
+  if (err instanceof InvalidPlaceIdError || (err as { statusCode?: number })?.statusCode === 400) {
+    return reply.status(400).send({ error: message });
+  }
+  if (err instanceof GeocodeUnavailableError || (err as { statusCode?: number })?.statusCode === 503) {
+    return reply.status(503).send({ error: message });
+  }
+  fastify.log.error({ err }, `${contextLabel}: ${message}`);
+  const statusCode = message.includes('rate limit') ? 429 : 502;
+  return reply.status(statusCode).send({ error: message });
 }
 
 export const routingRoutes: FastifyPluginAsync<RoutingPluginOptions> = async (
@@ -22,6 +59,48 @@ export const routingRoutes: FastifyPluginAsync<RoutingPluginOptions> = async (
 ) => {
   const geocodeService = options.geocodeService || defaultGeocodeService;
   const routeService = options.routeService || defaultRouteService;
+
+  // GET /api/routing/places/autocomplete?q=...&sessionToken=...
+  fastify.get<{ Querystring: AutocompleteQuery }>(
+    '/api/routing/places/autocomplete',
+    async (request, reply) => {
+      const { q, sessionToken } = request.query;
+
+      if (!q || typeof q !== 'string' || !q.trim()) {
+        return reply.status(400).send({
+          error: 'Query parameter "q" is required and cannot be empty',
+        });
+      }
+
+      try {
+        const suggestions = await geocodeService.autocomplete(q, sessionToken);
+        return reply.status(200).send(suggestions);
+      } catch (err: unknown) {
+        return sendPlacesError(fastify, reply, err, `Places autocomplete failed for "${q}"`);
+      }
+    }
+  );
+
+  // GET /api/routing/places/details?placeId=...&sessionToken=...
+  fastify.get<{ Querystring: PlaceDetailsQuery }>(
+    '/api/routing/places/details',
+    async (request, reply) => {
+      const { placeId, sessionToken } = request.query;
+
+      if (!placeId || typeof placeId !== 'string' || !placeId.trim()) {
+        return reply.status(400).send({
+          error: 'Query parameter "placeId" is required and cannot be empty',
+        });
+      }
+
+      try {
+        const details = await geocodeService.getPlaceDetails(placeId, sessionToken);
+        return reply.status(200).send(details);
+      } catch (err: unknown) {
+        return sendPlacesError(fastify, reply, err, `Place details failed for "${placeId}"`);
+      }
+    }
+  );
 
   // GET /api/routing/geocode?q=...
   fastify.get<{ Querystring: GeocodeQuery }>(
@@ -39,11 +118,7 @@ export const routingRoutes: FastifyPluginAsync<RoutingPluginOptions> = async (
         const results = await geocodeService.geocode(q);
         return reply.status(200).send(results);
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Unknown geocoding error';
-        fastify.log.error({ err }, `Geocoding failed for query "${q}": ${message}`);
-
-        const statusCode = message.includes('rate limit') ? 429 : 502;
-        return reply.status(statusCode).send({ error: message });
+        return sendPlacesError(fastify, reply, err, `Geocoding failed for query "${q}"`);
       }
     }
   );

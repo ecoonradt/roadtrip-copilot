@@ -1,4 +1,4 @@
-import type { GeocodeResult, RouteResponse } from '../types/routing';
+import type { GeocodeResult, PlaceAutocompleteSuggestion, RouteResponse } from '../types/routing';
 import type {
   WaypointContext,
   GenerateAlertResult,
@@ -58,6 +58,47 @@ export async function searchLocation(query: string): Promise<GeocodeResult[]> {
   }
 
   return (await res.json()) as GeocodeResult[];
+}
+
+export async function autocompletePlaces(
+  query: string,
+  sessionToken?: string
+): Promise<PlaceAutocompleteSuggestion[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const params = new URLSearchParams({ q: trimmed });
+  if (sessionToken) {
+    params.set('sessionToken', sessionToken);
+  }
+  const res = await fetch(`/api/routing/places/autocomplete?${params.toString()}`);
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({ error: 'Location autocomplete failed' }))) as {
+      error?: string;
+    };
+    throw new Error(errorData.error || `Location autocomplete failed with HTTP ${res.status}`);
+  }
+
+  return (await res.json()) as PlaceAutocompleteSuggestion[];
+}
+
+export async function fetchPlaceDetails(
+  placeId: string,
+  sessionToken?: string
+): Promise<GeocodeResult> {
+  const params = new URLSearchParams({ placeId });
+  if (sessionToken) {
+    params.set('sessionToken', sessionToken);
+  }
+  const res = await fetch(`/api/routing/places/details?${params.toString()}`);
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({ error: 'Failed to load place details' }))) as {
+      error?: string;
+    };
+    throw new Error(errorData.error || `Place details failed with HTTP ${res.status}`);
+  }
+
+  return (await res.json()) as GeocodeResult;
 }
 
 export async function fetchRoute(

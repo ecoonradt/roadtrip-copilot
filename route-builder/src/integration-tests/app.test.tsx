@@ -11,6 +11,7 @@ import { formatMultiDayItinerary, type SingleRouteItineraryV2 } from '../engine/
 import { parseItineraryJson, type ParsedTrip } from '../engine/itineraryParser';
 import { createSampleTrip } from '../engine/sampleTrip';
 import type { Waypoint, RouteResponse } from '../types/routing';
+import type { ScoutSuggestion } from '../types/scout';
 import { AuthGateScreen } from '../components/AuthGateScreen';
 
 function textOf(node: ReactTestInstance): string {
@@ -960,6 +961,7 @@ function scoutDrawerProps(app: ReactTestRenderer) {
     aiModels?: AiModelOption[];
     selectedModelId?: string;
     onSelectModel?: (modelId: string) => void;
+    onAddWaypoint?: (suggestion: ScoutSuggestion) => void;
   };
 }
 
@@ -1227,5 +1229,86 @@ describe('AI model settings & selection lifecycle', () => {
     // Scout selection MUST NOT revert to server's stale google/gemini-4-hydrogen
     expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
     expect(localStorage.getItem('copilot_scout_model_id')).toBe('openai/gpt-6.2-sol');
+  });
+
+  it('inserts Scout waypoints according to insertAfterWaypointId and falls back before a non-destination final stop', async () => {
+    const app = await mountApp();
+
+    // Load a 2-stop trip whose final stop was added via + Add Stop (type: 'scenic_pull_off', not 'destination')
+    const twoStopTrip: ParsedTrip = {
+      tripName: 'Skaneateles Trip',
+      fileName: 'skaneateles.json',
+      isMultiDay: false,
+      days: [
+        {
+          dayNumber: 1,
+          date: '2026-12-21',
+          title: 'Day 1',
+          departureTime: '09:00:00',
+          timezone: 'America/New_York',
+          waypoints: [
+            {
+              id: 'wp_home',
+              name: 'Home',
+              type: 'origin',
+              lat: 42.74,
+              lng: -73.82,
+              dwell_minutes: 0,
+              trigger_radius_miles: 0.5,
+            },
+            {
+              id: 'wp_skan',
+              name: 'Village of Skaneateles',
+              type: 'scenic_pull_off',
+              lat: 42.94,
+              lng: -76.42,
+              dwell_minutes: 15,
+              trigger_radius_miles: 0.5,
+            },
+          ],
+        },
+      ],
+    };
+
+    await act(async () => selectTrip(app, twoStopTrip));
+
+    await act(async () => {
+      scoutDrawerProps(app).onAddWaypoint?.({
+        id: 'sug_mohawk',
+        newId: 'new_mohawk',
+        action: 'add_waypoint',
+        insertAfterWaypointId: 'wp_home',
+        name: 'Mohawk Valley Welcome Center',
+        type: 'scenic_pull_off',
+        lat: 42.944,
+        lng: -74.365,
+        dwell_minutes: 25,
+        trigger_radius_miles: 2,
+        reason: 'Rest stop off I-90.',
+      });
+    });
+
+    // Even when insertAfterWaypointId is omitted, fallback must insert BEFORE wp_skan (the final stop)
+    await act(async () => {
+      scoutDrawerProps(app).onAddWaypoint?.({
+        id: 'sug_chittenango',
+        action: 'add_waypoint',
+        name: 'Chittenango Falls State Park',
+        type: 'scenic_pull_off',
+        lat: 42.977,
+        lng: -75.842,
+        dwell_minutes: 30,
+        trigger_radius_miles: 3,
+        reason: 'Frozen waterfall upper viewing area.',
+      });
+    });
+
+    expect(trip(app).days[0].waypoints.map((w) => w.name)).toEqual([
+      'Home',
+      'Mohawk Valley Welcome Center',
+      'Chittenango Falls State Park',
+      'Village of Skaneateles',
+    ]);
+    expect(trip(app).days[0].waypoints[1].id).toBe('new_mohawk');
   });
 });

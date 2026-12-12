@@ -12,6 +12,8 @@ export interface NormalizeSuggestionsOptions {
   resolvedPlaces?: ResolvedPlaceRecord[];
   tripWaypoints?: ScoutWaypointSummary[];
   idOffset?: number;
+  enforceInsertAfterWaypointId?: boolean;
+  existingProposedIds?: Iterable<string>;
 }
 
 export interface RejectedSuggestionRecord {
@@ -37,6 +39,8 @@ export interface ProposeWaypointActionsResult {
     lat: number;
     lng: number;
     targetWaypointId?: string;
+    newId?: string;
+    insertAfterWaypointId?: string;
     google_place_id?: string;
   }>;
   rejected: RejectedSuggestionRecord[];
@@ -270,7 +274,59 @@ export function normalizeAndHydrateSuggestions(
           ? item.insertAfterWaypointId.trim()
           : typeof item.insert_after_waypoint_id === 'string' && item.insert_after_waypoint_id.trim().length > 0
           ? item.insert_after_waypoint_id.trim()
+          : typeof item.afterWaypointId === 'string' && item.afterWaypointId.trim().length > 0
+          ? item.afterWaypointId.trim()
           : undefined;
+
+      if (
+        options?.enforceInsertAfterWaypointId &&
+        action === 'add_waypoint' &&
+        options.tripWaypoints &&
+        options.tripWaypoints.length >= 2 &&
+        resolvedType !== 'origin' &&
+        resolvedType !== 'destination'
+      ) {
+        const finalStop = options.tripWaypoints[options.tripWaypoints.length - 1];
+        const validPredecessorIds = new Set<string>(
+          options.tripWaypoints.slice(0, -1).map((w) => w.id)
+        );
+        if (options.existingProposedIds) {
+          for (const existingId of options.existingProposedIds) {
+            if (existingId) validPredecessorIds.add(existingId);
+          }
+        }
+        for (const prevSug of suggestions) {
+          if (prevSug.action === 'add_waypoint' && prevSug.newId) {
+            validPredecessorIds.add(prevSug.newId);
+          }
+        }
+
+        if (!insertAfterWaypointId) {
+          rejected.push({
+            index,
+            action,
+            reason:
+              'add_waypoint requires "insertAfterWaypointId" on a multi-stop day: pass the preceding waypoint ID along the driving route (or the "newId" of an earlier stop in this actions array).',
+          });
+          return;
+        }
+        if (finalStop && insertAfterWaypointId === finalStop.id) {
+          rejected.push({
+            index,
+            action,
+            reason: `insertAfterWaypointId "${insertAfterWaypointId}" targets the final stop of the day ("${finalStop.name}"). En-route stops must be inserted after an earlier stop such as "${options.tripWaypoints[0]?.id ?? 'origin'}".`,
+          });
+          return;
+        }
+        if (!validPredecessorIds.has(insertAfterWaypointId)) {
+          rejected.push({
+            index,
+            action,
+            reason: `insertAfterWaypointId "${insertAfterWaypointId}" does not match any preceding waypoint ID or earlier newId in this turn. Valid predecessor IDs: ${Array.from(validPredecessorIds).join(', ')}.`,
+          });
+          return;
+        }
+      }
 
       const resolvedName =
         typeof item.name === 'string' && item.name.trim().length > 0
@@ -505,6 +561,10 @@ export function proposeWaypointActionsTool(
     resolvedPlaces: context.groundingCache?.resolvedPlaces,
     tripWaypoints: context.tripContext?.waypoints,
     idOffset: existingProposed.length,
+    enforceInsertAfterWaypointId: (context.tripContext?.waypoints.length ?? 0) >= 2,
+    existingProposedIds: existingProposed
+      .filter((s) => s.action === 'add_waypoint' && Boolean(s.newId))
+      .map((s) => s.newId!),
   });
 
   if (context.groundingCache && suggestions.length > 0) {
@@ -538,6 +598,8 @@ export function proposeWaypointActionsTool(
       lat: s.lat,
       lng: s.lng,
       ...(s.targetWaypointId ? { targetWaypointId: s.targetWaypointId } : {}),
+      ...(s.newId ? { newId: s.newId } : {}),
+      ...(s.insertAfterWaypointId ? { insertAfterWaypointId: s.insertAfterWaypointId } : {}),
       ...(s.google_place_id ? { google_place_id: s.google_place_id } : {}),
     })),
     rejected,

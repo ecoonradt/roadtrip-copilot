@@ -17,6 +17,9 @@ import type { AiModelOption } from '../types/ai';
 export type ModelSortOption = 'recommended' | 'price-asc' | 'price-desc' | 'name-asc';
 export type ModelFilterTab = 'all' | 'enabled' | 'scout';
 
+const INITIAL_VISIBLE_MODELS = 60;
+const VISIBLE_MODELS_STEP = 60;
+
 export interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -80,6 +83,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [providerFilter, setProviderFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<ModelSortOption>('recommended');
   const [groupByProvider, setGroupByProvider] = useState<boolean>(true);
+  const [visibleCount, setVisibleCount] = useState<number>(INITIAL_VISIBLE_MODELS);
   const [draftEnabledIds, setDraftEnabledIds] = useState<Set<string>>(() => new Set(enabledModelIds));
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -107,6 +111,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setProviderFilter('all');
       setSortBy('recommended');
       setGroupByProvider(true);
+      setVisibleCount(INITIAL_VISIBLE_MODELS);
       const focusTarget = searchInputRef.current ?? closeButtonRef.current;
       if (focusTarget && typeof focusTarget.focus === 'function') {
         focusTarget.focus();
@@ -210,15 +215,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return list;
   }, [filteredModels, sortBy, draftEnabledIds]);
 
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE_MODELS);
+  }, [searchQuery, filterTab, providerFilter, sortBy]);
+
+  const visibleModels = useMemo(
+    () => sortedModels.slice(0, visibleCount),
+    [sortedModels, visibleCount]
+  );
+
   const groupedSections = useMemo(() => {
     if (!groupByProvider) {
-      return [{ provider: 'Models', models: sortedModels }];
+      return [{ provider: 'Models', models: visibleModels }];
     }
     const sections: Array<{ provider: string; models: AiModelOption[] }> = [];
     const byProvider = new Map<string, AiModelOption[]>();
     const recommendedModels: AiModelOption[] = [];
 
-    for (const m of sortedModels) {
+    for (const m of visibleModels) {
       if (sortBy === 'recommended' && m.recommended) {
         recommendedModels.push(m);
         continue;
@@ -237,7 +251,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       .map(([provider, groupModels]) => ({ provider, models: groupModels }));
     sections.push(...sortedProviders);
     return sections;
-  }, [groupByProvider, sortBy, sortedModels]);
+  }, [groupByProvider, sortBy, visibleModels]);
 
   const enabledSummary = useMemo(() => {
     const enabled = models.filter((m) => draftEnabledIds.has(m.id));
@@ -307,7 +321,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[2200] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4"
+      className="fixed inset-0 z-[2200] flex items-center justify-center bg-slate-950/85 p-3 sm:p-4"
       onClick={() => {
         if (!isSaving) onClose();
       }}
@@ -561,6 +575,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
             ))
+          )}
+          {sortedModels.length > visibleCount && (
+            <div className="pt-2 pb-1 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + VISIBLE_MODELS_STEP)}
+                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+              >
+                Show more ({sortedModels.length - visibleCount} remaining)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCount(sortedModels.length)}
+                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/60 hover:bg-slate-700 text-slate-300 border border-slate-700/70 cursor-pointer"
+              >
+                Show all ({sortedModels.length})
+              </button>
+            </div>
           )}
         </div>
 
