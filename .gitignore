@@ -17,3 +17,4 @@ infra/cdk-outputs.json
 .env
 .env.*
 !.env.example
+itineraries/.spend/
