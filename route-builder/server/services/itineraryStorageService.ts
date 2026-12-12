@@ -22,6 +22,7 @@ import {
   streamToString,
   type KeyedMutexOptions,
 } from './userJsonStore.js';
+import { getActiveSpendTurnContext } from './spendInfraMeter.js';
 
 export {
   KeyedMutex,
@@ -475,6 +476,7 @@ export class S3ItineraryStorageService implements IItineraryStorageService {
     let continuationToken: string | undefined;
     do {
       try {
+        getActiveSpendTurnContext()?.recordS3PutOrListOp();
         const res = await this.client.send(
           new ListObjectsV2Command({
             Bucket: this.bucketName,
@@ -500,6 +502,7 @@ export class S3ItineraryStorageService implements IItineraryStorageService {
       jsonItems.map(async (item) => {
         if (!item.Key) return;
         try {
+          getActiveSpendTurnContext()?.recordS3GetOrHeadOp();
           const getRes = await this.client.send(
             new GetObjectCommand({
               Bucket: this.bucketName,
@@ -545,6 +548,7 @@ export class S3ItineraryStorageService implements IItineraryStorageService {
     const key = `${prefix}${safeName}`;
 
     try {
+      getActiveSpendTurnContext()?.recordS3GetOrHeadOp();
       const res = await this.client.send(
         new GetObjectCommand({
           Bucket: this.bucketName,
@@ -593,6 +597,7 @@ export class S3ItineraryStorageService implements IItineraryStorageService {
     }
 
     try {
+      getActiveSpendTurnContext()?.recordS3PutOrListOp();
       const response = await this.client.send(new PutObjectCommand(input));
       return {
         success: true,
@@ -624,6 +629,7 @@ export class S3ItineraryStorageService implements IItineraryStorageService {
 
     let headRes: HeadObjectOutput;
     try {
+      getActiveSpendTurnContext()?.recordS3GetOrHeadOp();
       headRes = await this.client.send(
         new HeadObjectCommand({
           Bucket: this.bucketName,
@@ -657,6 +663,7 @@ export class S3ItineraryStorageService implements IItineraryStorageService {
     }
 
     try {
+      getActiveSpendTurnContext()?.recordS3DeleteOp();
       await this.client.send(new DeleteObjectCommand(deleteInput));
     } catch (err: unknown) {
       if (isPreconditionFailedError(err)) {

@@ -3,12 +3,18 @@ import { ScoutService } from '../services/scout/scoutService.js';
 import { defaultAiService } from '../services/ai/aiRegistry.js';
 import { AiService, InvalidModelError, UnknownAiProviderError } from '../services/ai/aiService.js';
 import { MalformedAiResponseError } from '../services/ai/schemaParser.js';
+import {
+  SpendLedgerService,
+  type ISpendLedgerService,
+} from '../services/spendLedgerService.js';
 import type { ScoutChatRequest, ScoutScope } from '../types/scout.js';
+import type { TurnStatus } from '../types/spend.js';
 
 export interface ScoutPluginOptions {
   scoutService?: ScoutService;
   aiService?: AiService;
   keepAliveIntervalMs?: number;
+  spendLedgerService?: ISpendLedgerService;
 }
 
 interface ChatBody extends ScoutChatRequest {
@@ -31,6 +37,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
   const scoutService =
     options.scoutService ||
     new ScoutService({ aiService: options.aiService ?? defaultAiService });
+  const spendLedgerService = options.spendLedgerService ?? new SpendLedgerService();
 
   // POST /api/ai/scout/chat
   fastify.post<{ Body: ChatBody }>('/api/ai/scout/chat', async (request, reply) => {
@@ -60,6 +67,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
       });
     }
 
+    const spendContext = request.spendContext;
     const abortController = new AbortController();
     const socket = request.raw.socket;
     let chatClosed = Boolean(
@@ -70,6 +78,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
 
     const onChatClose = () => {
       chatClosed = true;
+      spendContext?.markAborted();
       abortController.abort();
     };
 
@@ -82,6 +91,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
       reply.raw.destroyed ||
       Boolean(socket?.destroyed);
 
+    spendContext?.setManualFlush(true);
     try {
       if (isConnectionLost()) {
         return;
@@ -95,6 +105,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
         if (isConnectionLost()) {
           return;
         }
+        spendContext?.setManualFlush(false);
         if (
           err instanceof InvalidModelError ||
           err instanceof UnknownAiProviderError ||
@@ -115,16 +126,29 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
       try {
         const response = await scoutService.chat(
           { scope, messages, tripContext, sessionId, modelId },
-          { apiKey, preferredEngine, modelId, abortSignal: abortController.signal }
+          {
+            apiKey,
+            preferredEngine,
+            modelId,
+            abortSignal: abortController.signal,
+            onUsage: (event) => {
+              spendContext?.addAiUsage(event);
+            },
+            onToolUsage: (event) => {
+              spendContext?.addToolUsage(event);
+            },
+          }
         );
         if (isConnectionLost()) {
           return;
         }
+        spendContext?.setManualFlush(false);
         return reply.status(200).send(response);
       } catch (err: unknown) {
         if (isConnectionLost()) {
           return;
         }
+        spendContext?.setManualFlush(false);
         if (err instanceof InvalidModelError || (err as { statusCode?: number })?.statusCode === 400) {
           return reply.status(400).send({ error: (err as Error).message });
         }
@@ -142,6 +166,12 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
     } finally {
       reply.raw.removeListener('close', onChatClose);
       socket?.removeListener('close', onChatClose);
+      if (!reply.sent && isConnectionLost()) {
+        spendContext?.markAborted();
+        await spendContext?.flushOnce('aborted', spendLedgerService, fastify.log);
+      } else {
+        spendContext?.setManualFlush(false);
+      }
     }
   });
 
@@ -168,6 +198,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
       });
     }
 
+    const spendContext = request.spendContext;
     const abortController = new AbortController();
     let preStreamClosed = Boolean(
       reply.raw.destroyed ||
@@ -177,6 +208,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
 
     const onPreStreamClose = () => {
       preStreamClosed = true;
+      spendContext?.markAborted();
       abortController.abort();
     };
 
@@ -185,6 +217,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
     socket?.on('close', onPreStreamClose);
 
     let resolvedModelId: string | undefined;
+    spendContext?.setManualFlush(true);
     try {
       if (preStreamClosed || abortController.signal.aborted) {
         return;
@@ -211,6 +244,7 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
       ) {
         return;
       }
+      spendContext?.setManualFlush(false);
       if (
         err instanceof InvalidModelError ||
         err instanceof UnknownAiProviderError ||
@@ -225,6 +259,16 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
     } finally {
       reply.raw.removeListener('close', onPreStreamClose);
       socket?.removeListener('close', onPreStreamClose);
+      if (
+        !reply.sent &&
+        (preStreamClosed ||
+          abortController.signal.aborted ||
+          reply.raw.destroyed ||
+          Boolean(socket?.destroyed))
+      ) {
+        spendContext?.markAborted();
+        await spendContext?.flushOnce('aborted', spendLedgerService, fastify.log);
+      }
     }
 
     if (
@@ -241,48 +285,85 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
     reply.raw.setHeader('Connection', 'keep-alive');
     reply.raw.setHeader('X-Accel-Buffering', 'no');
     reply.raw.flushHeaders?.();
-    reply.raw.write(': ping\n\n');
 
     let streamClosed = false;
+    let streamFailed = false;
+    let keepAliveTimer: ReturnType<typeof setInterval> | undefined;
 
-    const keepAliveTimer = setInterval(() => {
-      if (!streamClosed && !reply.raw.writableEnded && !reply.raw.destroyed) {
-        reply.raw.write(': keep-alive\n\n');
+    const clearKeepAlive = () => {
+      if (keepAliveTimer !== undefined) {
+        clearInterval(keepAliveTimer);
+        keepAliveTimer = undefined;
       }
-    }, options.keepAliveIntervalMs ?? 15_000);
+    };
+
+    const writeRaw = (chunk: string) => {
+      if (!streamClosed && !reply.raw.writableEnded && !reply.raw.destroyed) {
+        spendContext?.addResponseBytes(Buffer.byteLength(chunk, 'utf-8'));
+        reply.raw.write(chunk);
+      }
+    };
 
     const onClose = () => {
       streamClosed = true;
-      clearInterval(keepAliveTimer);
+      clearKeepAlive();
+      spendContext?.markAborted();
       abortController.abort();
     };
-    reply.raw.on('close', onClose);
 
     const sendEvent = (event: string, data: unknown) => {
-      if (!streamClosed && !reply.raw.writableEnded && !reply.raw.destroyed) {
-        reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      }
+      writeRaw(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
     try {
+      reply.raw.on('close', onClose);
+      socket?.on('close', onClose);
+      writeRaw(': ping\n\n');
+      keepAliveTimer = setInterval(() => {
+        writeRaw(': keep-alive\n\n');
+      }, options.keepAliveIntervalMs ?? 15_000);
+
       await scoutService.chatStream(
         { scope, messages, tripContext, sessionId, modelId: resolvedModelId },
         (streamEvent) => {
           sendEvent(streamEvent.event, streamEvent.data);
         },
-        { apiKey, preferredEngine, modelId: resolvedModelId, abortSignal: abortController.signal }
+        {
+          apiKey,
+          preferredEngine,
+          modelId: resolvedModelId,
+          abortSignal: abortController.signal,
+          onUsage: (event) => {
+            spendContext?.addAiUsage(event);
+          },
+          onToolUsage: (event) => {
+            spendContext?.addToolUsage(event);
+          },
+        }
       );
     } catch (err: unknown) {
       if (abortController.signal.aborted || streamClosed) {
         return;
       }
+      streamFailed = true;
       const message = err instanceof Error ? err.message : 'Route Scout streaming error';
       fastify.log.error({ err }, `Route Scout stream failed: ${message}`);
       sendEvent('error', { error: message });
     } finally {
       streamClosed = true;
-      clearInterval(keepAliveTimer);
+      clearKeepAlive();
       reply.raw.removeListener('close', onClose);
+      socket?.removeListener('close', onClose);
+      const finalStatus: TurnStatus =
+        abortController.signal.aborted ||
+        reply.raw.destroyed ||
+        Boolean(socket?.destroyed) ||
+        Boolean(spendContext?.isAborted())
+          ? 'aborted'
+          : streamFailed
+          ? 'error'
+          : 'success';
+      await spendContext?.flushOnce(finalStatus, spendLedgerService, fastify.log);
       if (!reply.raw.writableEnded) {
         reply.raw.end();
       }

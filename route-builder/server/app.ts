@@ -1,4 +1,4 @@
-import fastify, { FastifyInstance } from 'fastify';
+import fastify, { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import { routingRoutes, RoutingPluginOptions } from './routes/routing.js';
@@ -10,6 +10,22 @@ import { authRoutes, AuthPluginOptions } from './routes/auth.js';
 import { settingsRoutes, SettingsPluginOptions } from './routes/settings.js';
 import { AuthService } from './services/authService.js';
 import { createAuthGuard } from './hooks/authGuard.js';
+import {
+  ActiveSpendTurnContext,
+  resolveTrackedSpendOperation,
+  runWithSpendTurnContext,
+} from './services/spendInfraMeter.js';
+import {
+  SpendLedgerService,
+  type ISpendLedgerService,
+} from './services/spendLedgerService.js';
+import type { TurnStatus } from './types/spend.js';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    spendContext?: ActiveSpendTurnContext;
+  }
+}
 
 export interface AppOptions
   extends RoutingPluginOptions,
@@ -20,6 +36,21 @@ export interface AppOptions
     AuthPluginOptions,
     SettingsPluginOptions {
   logger?: boolean;
+  spendLedgerService?: ISpendLedgerService;
+}
+
+function isRequestAborted(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  spendContext: ActiveSpendTurnContext
+): boolean {
+  return (
+    spendContext.isAborted() ||
+    reply.raw.destroyed ||
+    Boolean(request.raw.socket?.destroyed) ||
+    (request.raw.destroyed && !request.raw.readableEnded) ||
+    Boolean(request.raw.aborted)
+  );
 }
 
 export function createApp(options: AppOptions = {}): FastifyInstance {
@@ -28,6 +59,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
   });
 
   const authService = options.authService ?? new AuthService();
+  const spendLedgerService = options.spendLedgerService ?? new SpendLedgerService();
 
   // Register cookie parser
   app.register(cookie);
@@ -64,8 +96,78 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     exposedHeaders: ['ETag'],
   });
 
+  // Bind AsyncLocalStorage spend context at request entry so downstream hooks, services, and S3 calls share one turn scope
+  app.addHook('onRequest', (request, reply, done) => {
+    const routeUrl = request.routeOptions?.url;
+    if (!routeUrl) {
+      done();
+      return;
+    }
+    const operation = resolveTrackedSpendOperation(request.method, routeUrl);
+    if (!operation) {
+      done();
+      return;
+    }
+    const context = new ActiveSpendTurnContext({ operation });
+    request.spendContext = context;
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableEnded) {
+        context.markAborted();
+      }
+    });
+    runWithSpendTurnContext(context, () => done());
+  });
+
   // Register auth guard hook for /api/*
   app.addHook('preHandler', createAuthGuard(authService));
+
+  // Populate authenticated email only after authGuard succeeds (401/403 rejections never write spend records)
+  app.addHook('preHandler', async (request) => {
+    if (request.spendContext && request.authUser?.email) {
+      request.spendContext.setEmail(request.authUser.email);
+    }
+  });
+
+  app.addHook('onError', async (request) => {
+    request.spendContext?.markError();
+  });
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    const spendContext = request.spendContext;
+    if (!spendContext) {
+      return payload;
+    }
+
+    if (typeof payload === 'string') {
+      spendContext.addResponseBytes(Buffer.byteLength(payload, 'utf-8'));
+    } else if (Buffer.isBuffer(payload) || payload instanceof Uint8Array) {
+      spendContext.addResponseBytes(payload.byteLength);
+    }
+
+    if (!spendContext.isManualFlush()) {
+      const status: TurnStatus = isRequestAborted(request, reply, spendContext)
+        ? 'aborted'
+        : spendContext.hasError() || reply.statusCode >= 500
+        ? 'error'
+        : 'success';
+      await spendContext.flushOnce(status, spendLedgerService, request.log);
+    }
+
+    return payload;
+  });
+
+  app.addHook('onResponse', async (request, reply) => {
+    const spendContext = request.spendContext;
+    if (!spendContext || spendContext.isManualFlush() || spendContext.isFlushed()) {
+      return;
+    }
+    const status: TurnStatus = isRequestAborted(request, reply, spendContext)
+      ? 'aborted'
+      : spendContext.hasError() || reply.statusCode >= 500
+      ? 'error'
+      : 'success';
+    await spendContext.flushOnce(status, spendLedgerService, request.log);
+  });
 
   // Health check endpoint
   app.get('/api/health', { config: { isPublic: true } }, async () => {
@@ -93,6 +195,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     scoutService: options.scoutService,
     aiService: options.aiService,
     keepAliveIntervalMs: options.keepAliveIntervalMs,
+    spendLedgerService,
   });
 
   // Register device and handoff routes

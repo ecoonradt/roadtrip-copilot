@@ -1,5 +1,6 @@
 import { SSMClient, GetParametersCommand } from '@aws-sdk/client-ssm';
 import { defaultRouteService } from '../routeService.js';
+import { GLOBAL_SERVICE_PRICING } from '../spendMath.js';
 import { isValidGooglePlaceId } from './placeId.js';
 
 import {
@@ -170,7 +171,8 @@ export class ScoutToolLibrary {
     init: RequestInit,
     upstreamLabel: string,
     abortSignal?: AbortSignal,
-    customTimeoutMs?: number
+    customTimeoutMs?: number,
+    onHttp2xx?: () => void | Promise<void>
   ): Promise<T> {
     if (abortSignal?.aborted) {
       throw new Error('Request aborted');
@@ -229,6 +231,14 @@ export class ScoutToolLibrary {
           // ignore
         }
         throw new Error(`${upstreamLabel} failed with HTTP ${res.status}`);
+      }
+
+      if (onHttp2xx) {
+        try {
+          await onHttp2xx();
+        } catch {
+          // Error-isolate tool metering callbacks
+        }
       }
 
       try {
@@ -501,7 +511,14 @@ export class ScoutToolLibrary {
         },
       },
       'Brave Search API',
-      context.abortSignal
+      context.abortSignal,
+      undefined,
+      () =>
+        context.onToolUsage?.({
+          toolName: 'search_web',
+          provider: 'brave_search',
+          costNanos: GLOBAL_SERVICE_PRICING.braveSearchCostNanos,
+        })
     );
 
     const rawResults = data.web?.results;
@@ -609,7 +626,14 @@ export class ScoutToolLibrary {
         body: JSON.stringify(body),
       },
       'Google Places API',
-      context.abortSignal
+      context.abortSignal,
+      undefined,
+      () =>
+        context.onToolUsage?.({
+          toolName: 'resolve_and_standardize_place',
+          provider: 'google_places',
+          costNanos: GLOBAL_SERVICE_PRICING.googlePlacesCostNanos,
+        })
     );
 
     const rawPlaces = Array.isArray(data.places) ? data.places.slice(0, 5) : [];

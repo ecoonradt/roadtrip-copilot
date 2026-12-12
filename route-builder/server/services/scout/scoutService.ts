@@ -8,6 +8,7 @@ import type {
   ScoutWaypointSummary,
 } from '../../types/scout.js';
 import type { AiConversationMessage, ToolDeclaration } from '../../types/ai.js';
+import type { ToolUsageEvent } from '../../types/spend.js';
 import type { GenerationOptions, AiHarnessAdapter } from '../ai/aiService.js';
 import { AiService, ProviderUnavailableError } from '../ai/aiService.js';
 import { createDefaultAiService } from '../ai/aiRegistry.js';
@@ -501,6 +502,10 @@ export function getQuickPrompts(scope: ScoutScope): string[] {
   ];
 }
 
+export interface ScoutChatOptions extends GenerationOptions {
+  onToolUsage?: (event: ToolUsageEvent) => void | Promise<void>;
+}
+
 export interface ScoutServiceOptions {
   aiService?: AiService;
   tools?: ToolDeclaration[];
@@ -630,7 +635,7 @@ export class ScoutService {
   /**
    * Executes a multi-turn chat interaction with Route Scout.
    */
-  async chat(request: ScoutChatRequest, options: GenerationOptions = {}): Promise<ScoutChatResponse> {
+  async chat(request: ScoutChatRequest, options: ScoutChatOptions = {}): Promise<ScoutChatResponse> {
     const effectiveModelId = options.modelId !== undefined ? options.modelId : request.modelId;
     const preferredEngine = options.preferredEngine ?? request.preferredEngine;
     const adapter = this.aiService.getAdapterFor(preferredEngine);
@@ -660,6 +665,7 @@ export class ScoutService {
         scope: request.scope,
         abortSignal: options.abortSignal,
         groundingCache,
+        onToolUsage: options.onToolUsage,
       });
     };
 
@@ -729,7 +735,7 @@ export class ScoutService {
   async chatStream(
     request: ScoutChatRequest,
     onEvent: (event: ScoutStreamEvent) => void,
-    options: GenerationOptions = {}
+    options: ScoutChatOptions = {}
   ): Promise<ScoutChatResponse> {
     const effectiveModelId = options.modelId !== undefined ? options.modelId : request.modelId;
     const preferredEngine = options.preferredEngine ?? request.preferredEngine;
@@ -764,6 +770,7 @@ export class ScoutService {
         scope: request.scope,
         abortSignal: options.abortSignal,
         groundingCache,
+        onToolUsage: options.onToolUsage,
       });
     };
 
