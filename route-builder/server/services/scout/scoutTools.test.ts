@@ -652,6 +652,8 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
           actions: [
             {
               action: 'add_waypoint',
+              newId: 'new_mohawk',
+              insertAfterWaypointId: 'wp_sedona_lunch',
               name: 'Mohawk Valley Welcome Center',
               type: 'scenic_pull_off',
               lat: 42.944,
@@ -666,10 +668,51 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
             },
             {
               action: 'add_waypoint',
+              newId: 'new_chittenango',
+              insertAfterWaypointId: 'new_mohawk',
+              name: 'Chittenango Falls Overlook',
+              type: 'scenic_pull_off',
+              lat: 42.977,
+              lng: -75.842,
+              dwell_minutes: 20,
+              reason: 'Frozen waterfall upper viewing area.',
+            },
+            {
+              action: 'add_waypoint',
               name: 'Missing Coords Stop',
               type: 'scenic_drive_by',
+              insertAfterWaypointId: 'wp_sedona_lunch',
               dwell_minutes: 0,
               reason: 'Missing coordinates should be rejected with guidance.',
+            },
+            {
+              action: 'add_waypoint',
+              name: 'Missing Anchor Stop',
+              type: 'scenic_pull_off',
+              lat: 42.95,
+              lng: -74.5,
+              dwell_minutes: 10,
+              reason: 'Missing insertAfterWaypointId should be rejected on multi-stop day.',
+            },
+            {
+              action: 'add_waypoint',
+              name: 'After Final Stop',
+              type: 'scenic_pull_off',
+              insertAfterWaypointId: 'wp_dest',
+              lat: 42.96,
+              lng: -74.6,
+              dwell_minutes: 10,
+              reason: 'Inserting after FINAL STOP OF DAY should be rejected.',
+            },
+            {
+              action: 'add_waypoint',
+              name: 'Unknown Anchor Stop',
+              type: 'scenic_pull_off',
+              insertAfterWaypointId: 'nonexistent_anchor',
+              lat: 42.97,
+              lng: -74.7,
+              dwell_minutes: 10,
+              reason: 'Unknown insertAfterWaypointId should be rejected.',
             },
             {
               action: 'delete_waypoint',
@@ -682,17 +725,22 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
       )) as {
         accepted_count: number;
         total_proposed: number;
-        accepted: Array<{ name: string; google_place_id?: string }>;
+        accepted: Array<{ name: string; newId?: string; insertAfterWaypointId?: string; google_place_id?: string }>;
         rejected: Array<{ index: number; reason: string }>;
       };
 
-      expect(res.accepted_count).toBe(1);
-      expect(res.total_proposed).toBe(1);
+      expect(res.accepted_count).toBe(2);
+      expect(res.total_proposed).toBe(2);
       expect(res.accepted[0].google_place_id).toBe('ChIJ2wW_a80KK4cR24D7xO_z5Y4');
-      expect(res.rejected).toHaveLength(2);
-      expect(res.rejected[0].index).toBe(1);
-      expect(res.rejected[1].index).toBe(2);
-      expect(groundingCache.proposedSuggestions).toHaveLength(1);
+      expect(res.accepted[0].insertAfterWaypointId).toBe('wp_sedona_lunch');
+      expect(res.accepted[1].newId).toBe('new_chittenango');
+      expect(res.accepted[1].insertAfterWaypointId).toBe('new_mohawk');
+      expect(res.rejected).toHaveLength(5);
+      expect(res.rejected.map((r) => r.index)).toEqual([2, 3, 4, 5, 6]);
+      expect(res.rejected[1].reason).toContain('insertAfterWaypointId');
+      expect(res.rejected[2].reason).toContain('final stop of the day');
+      expect(res.rejected[3].reason).toContain('does not match any preceding waypoint ID');
+      expect(groundingCache.proposedSuggestions).toHaveLength(2);
       expect(groundingCache.proposedSuggestions[0].address).toBe('I-90 Exit 28, Fultonville, NY 12072');
 
       // Calling again with refined fields updates the existing card in-place without duplicating
@@ -702,6 +750,7 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
           actions: [
             {
               action: 'add_waypoint',
+              insertAfterWaypointId: 'wp_sedona_lunch',
               place_name: 'Mohawk Valley Welcome Center',
               type: 'scenic_pull_off',
               lat: 42.9445,
@@ -717,7 +766,7 @@ describe('Route Scout tool declarations, hydration, and isolation', () => {
       expect(updatedRes.message).toContain('Do NOT call propose_waypoint_actions again');
       // Omitting name falls back to place_name instead of "Suggested Stop"
       expect(updatedRes.accepted[0].name).toBe('Mohawk Valley Welcome Center');
-      expect(groundingCache.proposedSuggestions).toHaveLength(1);
+      expect(groundingCache.proposedSuggestions).toHaveLength(2);
       expect(groundingCache.proposedSuggestions[0].dwell_minutes).toBe(20);
       expect(groundingCache.proposedSuggestions[0].google_place_id).toBe('ChIJ2wW_a80KK4cR24D7xO_z5Y4');
       expect(groundingCache.proposedSuggestions[0].notification?.title).toBe('Mohawk Valley Center');

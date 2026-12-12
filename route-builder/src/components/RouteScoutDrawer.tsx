@@ -931,8 +931,30 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
   };
 
   // Suggestion action handlers
-  const handleAddSuggestion = (suggestion: ScoutSuggestion) => {
-    onAddWaypoint(suggestion);
+  const handleAddSuggestion = (
+    suggestion: ScoutSuggestion,
+    siblings?: ScoutSuggestion[]
+  ) => {
+    let resolvedInsertAfter = suggestion.insertAfterWaypointId;
+    if (resolvedInsertAfter && !waypoints.some((w) => w.id === resolvedInsertAfter) && siblings) {
+      const visited = new Set<string>();
+      let cursor: string | undefined = resolvedInsertAfter;
+      while (cursor && !waypoints.some((w) => w.id === cursor) && !visited.has(cursor)) {
+        visited.add(cursor);
+        const parent = siblings.find(
+          (s) => s.action === 'add_waypoint' && s.newId === cursor
+        );
+        cursor = parent?.insertAfterWaypointId;
+      }
+      if (cursor && waypoints.some((w) => w.id === cursor)) {
+        resolvedInsertAfter = cursor;
+      }
+    }
+    onAddWaypoint(
+      resolvedInsertAfter !== suggestion.insertAfterWaypointId
+        ? { ...suggestion, insertAfterWaypointId: resolvedInsertAfter }
+        : suggestion
+    );
     setAddedSuggestionIds((prev) => new Set([...prev, suggestion.id]));
   };
 
@@ -1171,7 +1193,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
                   value={hasSelectedModel ? selectedModelId : ''}
                   onChange={(e) => onSelectModel?.(e.target.value)}
                   disabled={isLoading}
-                  className="bg-transparent text-xs font-medium text-cyan-300 focus:outline-none truncate cursor-pointer disabled:opacity-50 min-w-0"
+                  className="bg-slate-800 rounded-lg px-2 py-0.5 text-xs font-medium text-cyan-300 focus:outline-none truncate cursor-pointer disabled:opacity-50 min-w-0"
                 >
                   {!hasSelectedModel && (
                     <option value="" disabled className="bg-slate-900 text-slate-400">
@@ -1488,7 +1510,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
                             {/* Add to Day Button */}
                             {sug.action === 'add_waypoint' && (
                               <button
-                                onClick={() => handleAddSuggestion(sug)}
+                                onClick={() => handleAddSuggestion(sug, msg.suggestions)}
                                 disabled={isAdded}
                                 className={`flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-default ${
                                   isAdded

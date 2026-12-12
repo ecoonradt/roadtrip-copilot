@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { chatWithScoutStream, fetchAiStatus } from './api';
+import {
+  chatWithScoutStream,
+  fetchAiStatus,
+  autocompletePlaces,
+  fetchPlaceDetails,
+} from './api';
 import type {
   ScoutStreamEvent,
   ScoutChatRequest,
@@ -156,5 +161,62 @@ describe('Client SSE Parser (chatWithScoutStream)', () => {
       available: false,
       message: 'AI features are currently unavailable.',
     });
+  });
+
+  it('autocompletePlaces and fetchPlaceDetails forward query/sessionToken and unwrap JSON responses', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.startsWith('/api/routing/places/autocomplete')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify([
+              {
+                placeId: 'ChIJ_Skan',
+                primaryText: 'Skaneateles',
+                secondaryText: 'NY, USA',
+                displayName: 'Skaneateles, NY, USA',
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+      }
+      if (url.startsWith('/api/routing/places/details')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              displayName: 'Skaneateles, NY 13152, USA',
+              lat: 42.9467,
+              lng: -76.4291,
+              type: 'locality',
+              googlePlaceId: 'ChIJ_Skan',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const suggestions = await autocompletePlaces('Skan', 'tok-123');
+    expect(suggestions).toHaveLength(1);
+    expect(suggestions[0].placeId).toBe('ChIJ_Skan');
+    expect(fetchMock.mock.calls[0][0]).toContain('/api/routing/places/autocomplete?q=Skan&sessionToken=tok-123');
+
+    const details = await fetchPlaceDetails('ChIJ_Skan', 'tok-123');
+    expect(details.googlePlaceId).toBe('ChIJ_Skan');
+    expect(details.lat).toBe(42.9467);
+    expect(fetchMock.mock.calls[1][0]).toContain('/api/routing/places/details?placeId=ChIJ_Skan&sessionToken=tok-123');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'Google Places unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+    );
+    await expect(autocompletePlaces('Skan')).rejects.toThrow('Google Places unavailable');
   });
 });

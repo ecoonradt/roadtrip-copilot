@@ -969,6 +969,7 @@ export function App() {
       trigger_radius_miles: 2.0,
       ...(result.placeName ? { place_name: result.placeName } : {}),
       ...(result.address ? { address: result.address } : {}),
+      ...(result.googlePlaceId ? { google_place_id: result.googlePlaceId } : {}),
     };
     updateCurrentDayWaypoints([...waypoints, newWaypoint]);
   }, [updateCurrentDayWaypoints, waypoints, currentDay.timezone]);
@@ -1139,29 +1140,29 @@ export function App() {
 
       updateCurrentDayWaypoints((prevWaypoints) => {
         const updated = [...prevWaypoints];
+        const insertBeforeFinalStop = (items: Waypoint[], wp: Waypoint) => {
+          if (
+            items.length > 1 &&
+            wp.type !== 'destination' &&
+            wp.type !== 'origin'
+          ) {
+            items.splice(items.length - 1, 0, wp);
+          } else {
+            items.push(wp);
+          }
+        };
+
         if (suggestion.insertAfterWaypointId) {
           const insertIdx = updated.findIndex(
             (w) => w.id === suggestion.insertAfterWaypointId
           );
           if (insertIdx !== -1) {
             updated.splice(insertIdx + 1, 0, newWp);
-          } else if (
-            updated.length > 1 &&
-            updated[updated.length - 1].type === 'destination'
-          ) {
-            updated.splice(updated.length - 1, 0, newWp);
           } else {
-            updated.push(newWp);
+            insertBeforeFinalStop(updated, newWp);
           }
         } else {
-          if (
-            updated.length > 1 &&
-            updated[updated.length - 1].type === 'destination'
-          ) {
-            updated.splice(updated.length - 1, 0, newWp);
-          } else {
-            updated.push(newWp);
-          }
+          insertBeforeFinalStop(updated, newWp);
         }
         return updated;
       });

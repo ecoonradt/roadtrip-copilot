@@ -297,11 +297,13 @@ export const SCOUT_TOOL_DECLARATIONS: ScoutToolDeclaration[] = [
               },
               newId: {
                 type: 'string',
-                description: 'Optional lowercase snake_case replacement ID when renaming or repurposing a waypoint',
+                description:
+                  'Lowercase snake_case waypoint ID. Recommended on every add_waypoint (so subsequent add_waypoint actions can chain via insertAfterWaypointId) and when renaming an existing stop on update_waypoint.',
               },
               insertAfterWaypointId: {
                 type: 'string',
-                description: 'Optional existing waypoint ID after which to insert an added stop',
+                description:
+                  'REQUIRED for add_waypoint when the day has 2+ stops: ID of the immediately preceding waypoint along the driving route (or the newId of an earlier add_waypoint action in this same actions array when adding multiple stops along a leg). Never reference the final stop unless appending a new destination.',
               },
               name: {
                 type: 'string',

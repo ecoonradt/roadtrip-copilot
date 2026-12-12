@@ -1,12 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Loader2, MapPin, X } from 'lucide-react';
-import { searchLocation } from '../services/api';
-import type { GeocodeResult } from '../types/routing';
+import { autocompletePlaces, fetchPlaceDetails } from '../services/api';
+import type { GeocodeResult, PlaceAutocompleteSuggestion } from '../types/routing';
 
 interface SearchBarProps {
   onSelectLocation: (result: GeocodeResult) => void;
   placeholder?: string;
   className?: string;
+}
+
+function createSessionToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `places_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export const SearchBar = React.forwardRef<HTMLInputElement, SearchBarProps>(({
@@ -15,12 +22,15 @@ export const SearchBar = React.forwardRef<HTMLInputElement, SearchBarProps>(({
   className = "w-full max-w-md",
 }, ref) => {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<GeocodeResult[]>([]);
+  const [suggestions, setSuggestions] = useState<PlaceAutocompleteSuggestion[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSelecting, setIsSelecting] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const internalInputRef = useRef<HTMLInputElement>(null);
+  const sessionTokenRef = useRef<string | null>(null);
+  const searchSeqRef = useRef<number>(0);
 
   React.useImperativeHandle(ref, () => internalInputRef.current as HTMLInputElement);
 
@@ -35,46 +45,80 @@ export const SearchBar = React.forwardRef<HTMLInputElement, SearchBarProps>(({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Debounced search
+  // Debounced Google Places Autocomplete search
   useEffect(() => {
-    if (!query.trim() || query.trim().length < 3) {
-      setResults([]);
+    const trimmed = query.trim();
+    if (!trimmed || trimmed.length < 2) {
+      searchSeqRef.current += 1;
+      setSuggestions([]);
       setIsOpen(false);
       setIsLoading(false);
       setError(null);
+      if (!trimmed) {
+        sessionTokenRef.current = null;
+      }
       return;
     }
 
+    const seq = ++searchSeqRef.current;
     const timer = setTimeout(async () => {
+      if (!sessionTokenRef.current) {
+        sessionTokenRef.current = createSessionToken();
+      }
       setIsLoading(true);
       setError(null);
       try {
-        const data = await searchLocation(query);
-        setResults(data);
+        const data = await autocompletePlaces(trimmed, sessionTokenRef.current);
+        if (seq !== searchSeqRef.current) return;
+        setSuggestions(data);
         setIsOpen(true);
       } catch (err: unknown) {
+        if (seq !== searchSeqRef.current) return;
         const msg = err instanceof Error ? err.message : 'Search failed';
         setError(msg);
-        setResults([]);
+        setSuggestions([]);
         setIsOpen(true);
       } finally {
-        setIsLoading(false);
+        if (seq === searchSeqRef.current) {
+          setIsLoading(false);
+        }
       }
-    }, 400);
+    }, 300);
 
     return () => clearTimeout(timer);
   }, [query]);
 
-  const handleSelect = (result: GeocodeResult) => {
-    onSelectLocation(result);
-    setQuery('');
-    setResults([]);
-    setIsOpen(false);
+  const handleSelect = async (suggestion: PlaceAutocompleteSuggestion) => {
+    if (isSelecting) return;
+    const token = sessionTokenRef.current ?? undefined;
+    setIsSelecting(true);
+    setError(null);
+    try {
+      const details = await fetchPlaceDetails(suggestion.placeId, token);
+      sessionTokenRef.current = null;
+      onSelectLocation({
+        ...details,
+        name: details.name || suggestion.mainText,
+        placeName: details.placeName || suggestion.mainText,
+        category: details.category || suggestion.category,
+      });
+      setQuery('');
+      setSuggestions([]);
+      setIsOpen(false);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to load place details';
+      setError(msg);
+      setIsOpen(true);
+    } finally {
+      setIsSelecting(false);
+    }
   };
 
   const handleClear = () => {
+    searchSeqRef.current += 1;
+    sessionTokenRef.current = null;
     setQuery('');
-    setResults([]);
+    setSuggestions([]);
     setIsOpen(false);
     setError(null);
   };
@@ -83,7 +127,7 @@ export const SearchBar = React.forwardRef<HTMLInputElement, SearchBarProps>(({
     <div ref={containerRef} className={`relative ${className}`}>
       <div className="relative flex items-center shadow-md rounded-xl overflow-hidden bg-slate-800/95 border border-slate-700/80 backdrop-blur-md focus-within:border-sky-500/80 focus-within:ring-1 focus-within:ring-sky-500/30 transition-all">
         <div className="pl-3.5 text-slate-400">
-          {isLoading ? (
+          {isLoading || isSelecting ? (
             <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
           ) : (
             <Search className="w-4 h-4 text-slate-400" />
@@ -95,12 +139,15 @@ export const SearchBar = React.forwardRef<HTMLInputElement, SearchBarProps>(({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={placeholder}
-          className="w-full py-2 px-3 bg-transparent text-xs text-slate-100 placeholder-slate-400 focus:outline-none"
+          disabled={isSelecting}
+          className="w-full py-2 px-3 bg-transparent text-xs text-slate-100 placeholder-slate-400 focus:outline-none disabled:opacity-60"
         />
         {query && (
           <button
+            type="button"
             onClick={handleClear}
-            className="pr-3 text-slate-400 hover:text-slate-200 transition-colors"
+            disabled={isSelecting}
+            className="pr-3 text-slate-400 hover:text-slate-200 transition-colors disabled:opacity-50"
             title="Clear search"
           >
             <X className="w-3.5 h-3.5" />
@@ -117,26 +164,30 @@ export const SearchBar = React.forwardRef<HTMLInputElement, SearchBarProps>(({
             </div>
           )}
 
-          {results.length === 0 && !error && !isLoading && (
+          {suggestions.length === 0 && !error && !isLoading && (
             <div className="p-3.5 text-xs text-slate-400 text-center bg-slate-900">
               No matching locations found
             </div>
           )}
 
-          {results.map((item, index) => (
+          {suggestions.map((item) => (
             <button
-              key={`${item.lat}-${item.lng}-${index}`}
-              onClick={() => handleSelect(item)}
-              className="w-full text-left px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 border-b border-slate-800 last:border-0 flex items-start gap-2.5 transition-colors group cursor-pointer"
+              key={item.placeId}
+              type="button"
+              onClick={() => void handleSelect(item)}
+              disabled={isSelecting}
+              className="w-full text-left px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 border-b border-slate-800 last:border-0 flex items-start gap-2.5 transition-colors group cursor-pointer disabled:opacity-60"
             >
               <MapPin className="w-4 h-4 text-sky-400 mt-0.5 shrink-0 group-hover:scale-110 transition-transform" />
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold text-slate-100 truncate">
-                  {item.name || item.displayName.split(',')[0]}
+                  {item.mainText}
                 </div>
-                <div className="text-[11px] text-slate-400 truncate">
-                  {item.address || item.displayName}
-                </div>
+                {item.secondaryText && (
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {item.secondaryText}
+                  </div>
+                )}
               </div>
             </button>
           ))}

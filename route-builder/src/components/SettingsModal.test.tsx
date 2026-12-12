@@ -359,4 +359,64 @@ describe('SettingsModal', () => {
       app.root.find((n) => n.type === 'button' && text(n).includes('Save changes')).props.disabled
     ).toBe(false);
   });
+
+  it('caps initial DOM model list at 60 rows with Show more / Show all and searches across the full catalog', () => {
+    const manyModels = Array.from({ length: 75 }, (_, i) => ({
+      id: `vendor/model-${String(i + 1).padStart(2, '0')}`,
+      name: `Model ${String(i + 1).padStart(2, '0')}`,
+      provider: 'Vendor',
+      description: `Synthetic test model #${i + 1}`,
+      role: 'both' as const,
+      supportsTools: true,
+      contextLength: 128_000,
+      pricing: { inputPerMillionUsd: 0.5, outputPerMillionUsd: 1.0 },
+      recommended: false,
+    }));
+
+    const app = mount(
+      <SettingsModal
+        isOpen={true}
+        onClose={vi.fn()}
+        models={manyModels}
+        enabledModelIds={manyModels.map((m) => m.id)}
+        onSave={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const checkboxes = () =>
+      app.root.findAll(
+        (n) =>
+          n.type === 'input' &&
+          n.props.type === 'checkbox' &&
+          String(n.props['aria-label'] ?? '').startsWith('Enable ')
+      );
+    expect(checkboxes()).toHaveLength(60);
+
+    const showMoreBtn = app.root.find(
+      (n) => n.type === 'button' && text(n).includes('Show more (15 remaining)')
+    );
+    expect(app.root.find((n) => n.type === 'button' && text(n).includes('Show all (75)'))).toBeDefined();
+
+    // Searching finds item #75 even while collapsed to 60 rows
+    const searchInput = app.root.findByProps({ type: 'text' });
+    act(() => {
+      searchInput.props.onChange({ target: { value: 'Model 75' } });
+    });
+    expect(checkboxes()).toHaveLength(1);
+    expect(app.root.findByProps({ 'aria-label': 'Enable Model 75' })).toBeDefined();
+
+    // Clearing search returns to 60 and clicking Show more reveals all 75
+    act(() => {
+      searchInput.props.onChange({ target: { value: '' } });
+    });
+    expect(checkboxes()).toHaveLength(60);
+
+    const freshShowMoreBtn = app.root.find(
+      (n) => n.type === 'button' && text(n).includes('Show more (15 remaining)')
+    );
+    act(() => {
+      freshShowMoreBtn.props.onClick();
+    });
+    expect(checkboxes()).toHaveLength(75);
+  });
 });
