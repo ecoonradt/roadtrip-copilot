@@ -82,15 +82,16 @@ The canonical, annotated repository directory layout is maintained in [`docs/ref
 `route-builder/` is organized into three architectural boundaries:
 
 * **`server/` (Fastify TypeScript Backend on `:3001`):**
-  Houses the standalone HTTP API, dual-mode Google OIDC authentication pre-handler (`hooks/authGuard.ts`), OSRM routing proxies (`routes/routing.ts`), Route Scout conversational co-pilot (`routes/scout.ts` and `services/scout/`), per-user model settings (`routes/settings.ts` and `services/userSettingsService.ts`), AI abstraction & provider adapters (`services/ai/` and `services/ai/openrouter/`), spend tracking math, request metering & atomic ledger (`services/spendMath.ts`, `services/spendInfraMeter.ts`, `services/spendLedger.ts`, `services/spendLedgerService.ts`), shared per-user JSON persistence (`services/userJsonStore.ts`), and itinerary storage (`services/itineraryStorageService.ts`). Operates under `server/tsconfig.json` (editor LSP) and `tsconfig.server.json` (production build).
+  Houses the standalone HTTP API, dual-mode Google OIDC authentication pre-handler (`hooks/authGuard.ts`), OSRM routing proxies (`routes/routing.ts`), Route Scout conversational co-pilot (`routes/scout.ts` and `services/scout/`), per-user model settings (`routes/settings.ts` and `services/userSettingsService.ts`), AI abstraction & provider adapters (`services/ai/` and `services/ai/openrouter/`), per-user spend tracking & inspection (`routes/spend.ts`, `services/spendMath.ts`, `services/spendInfraMeter.ts`, `services/spendLedger.ts`, `services/spendLedgerService.ts`), shared per-user JSON persistence (`services/userJsonStore.ts`), and itinerary storage (`services/itineraryStorageService.ts`). Operates under `server/tsconfig.json` (editor LSP) and `tsconfig.server.json` (production build).
 * **`src/` (React Frontend on `:5173`):**
   Houses the Leaflet map studio, timeline sidebar, itinerary parsing/cascade engine (`engine/`), and interactive UI components (`components/`). Vitest unit tests live file-adjacent to their modules (`src/**/*.test.tsx`), while cross-component workflow tests live in `src/integration-tests/`. Operates under `tsconfig.json`.
 * **`e2e/` (Playwright Acceptance Tests):**
   Contains fixture-backed Chromium acceptance tests (`*.browser.ts`) validating layout geometry, responsive wrapping, and user interactions without requiring cloud credentials.
 
 > **Local dev workspace:** user-authored routes are written to the repo-root `itineraries/` directory
-> (git-ignored, `.gitkeep` only). `LocalFileSystemStorageService` resolves it as `../itineraries`
-> from `route-builder/`; no sample file is bundled there.
+> (git-ignored, `.gitkeep` only), and local spend ledgers are written to `itineraries/.spend/{safeEmail}.json`
+> (overridable via `SPEND_LEDGER_LOCAL_DIR`, isolated automatically in Vitest). `LocalFileSystemStorageService`
+> resolves it as `../itineraries` from `route-builder/`; no sample file is bundled there.
 
 ---
 
@@ -119,6 +120,9 @@ npm run build
 # Typecheck application and test suites
 npm run typecheck        # both app and tests
 npm run typecheck:tests  # test suites only (tsconfig.test.json & tsconfig.test.server.json)
+
+# Inspect local or cloud per-user spend ledger (wraps ../scripts/check_spend.sh)
+npm run spend -- --local
 
 # Full verification pipeline across route-builder, infra CDK, and Android (invoked from repo root)
 ./scripts/ci_check.sh

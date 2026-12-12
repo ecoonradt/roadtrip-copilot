@@ -172,12 +172,17 @@ For complete documentation on route authoring, AI model configuration, test suit
 ### Cloud Deployment & CI/CD (AWS CDK)
 
 The Route Builder Web Studio can also be deployed to AWS as a serverless application using AWS CDK (`infra/`):
-* **Architecture:** Amazon CloudFront distribution serving static React SPA assets from a private S3 bucket (`/*`) and routing API endpoints (`/api/*`) to a Fastify backend on AWS Lambda using AWS Lambda Web Adapter with native SSE response streaming, powered by OpenRouter (`google/gemini-4-hydrogen` & `anthropic/claude-haiku-5.5` defaults with runtime model selection and per-user Settings model curation), protected by stateless dual-mode Google OIDC authentication (`ALLOWED_EMAILS` allowlist + SSM Parameter Store `SecureString` secrets), with atomic user itinerary and settings persistence in Amazon S3 (`users/{email}/itineraries/*.json`, `users/{email}/settings.json`) and ETag concurrency safety.
+* **Architecture:** Amazon CloudFront distribution serving static React SPA assets from a private S3 bucket (`/*`) and routing API endpoints (`/api/*`) to a Fastify backend on AWS Lambda using AWS Lambda Web Adapter with native SSE response streaming, powered by OpenRouter (`google/gemini-4-hydrogen` & `anthropic/claude-haiku-5.5` defaults with runtime model selection and per-user Settings model curation), protected by stateless dual-mode Google OIDC authentication (`ALLOWED_EMAILS` allowlist + SSM Parameter Store `SecureString` secrets), with atomic user itinerary, settings, and spend ledger persistence in Amazon S3 (`users/{email}/itineraries/*.json`, `users/{email}/settings.json`, `users/{email}/spend.json`) and ETag concurrency safety.
 * **Verification Pipeline:**
   ```bash
   ./scripts/ci_check.sh
   ```
   Runs the unified test suite: `route-builder` Vitest tests & build, `infra` CDK unit tests & CloudFormation synthesis, and Android unit tests.
+* **Spend Inspection:**
+  ```bash
+  ./scripts/check_spend.sh --cloud   # or --local, --json, --aws-bill, --aws-metrics
+  ```
+  Inspects per-user AI, paid grounding tool, and AWS infrastructure list-rate totals from S3 (`users/{safeEmail}/spend.json`) or local dev storage, optionally alongside AWS Cost Explorer billing and CloudWatch/S3/ECR diagnostics.
 * **On-Demand Cloud Deployment:**
   ```bash
   ./scripts/deploy_cloud.sh

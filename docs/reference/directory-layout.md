@@ -62,6 +62,7 @@ roadtrip-copilot/
 │       ├── openrouter_provider_and_model_settings.md # Completed OpenRouter gateway, Bedrock retirement & settings task
 │       └── route_builder_research_and_architecture.md # Technical specification & domain architecture
 ├── scripts/                   # Verification, deployment & environment scripts
+│   ├── check_spend.sh         # Per-user spend ledger inspection & AWS billing/diagnostics CLI
 │   ├── ci_check.sh            # Unified CI verification (route-builder, infra CDK, Android)
 │   ├── deploy_cloud.sh        # Unified cloud deployment (CDK deploy, S3 sync, CloudFront invalidation, smoke check)
 │   ├── run_dhu.sh             # Desktop Head Unit runner for Android Auto testing
@@ -82,18 +83,18 @@ roadtrip-copilot/
 ├── route-builder/             # Full-Stack Web Studio
 │   ├── AGENTS.md              # Route Builder subproject agent handbook & directory structure
 │   ├── README.md              # User-facing web studio documentation & setup
-│   ├── package.json           # Node scripts (dev, build, lint, test, test:frontend, test:backend, test:browser)
+│   ├── package.json           # Node scripts (dev, build, lint, test, test:frontend, test:backend, test:browser, spend)
 │   ├── eslint.config.mjs      # ESLint architectural boundary rules (eslint-plugin-boundaries)
 │   ├── vite.config.ts         # Vite configuration with /api reverse proxy to port 3001
 │   ├── vitest.config.ts       # Vitest configuration with per-worker spend ledger isolation
 │   ├── playwright.config.ts   # Fixture-backed Chromium header/account acceptance test configuration
 │   ├── server/                # Fastify TypeScript backend
 │   │   ├── tsconfig.json      # Backend editor TypeScript configuration (extends tsconfig.test.server.json)
-│   │   ├── app.ts             # Fastify app factory with CORS, authGuard hook, and routes
+│   │   ├── app.ts             # Fastify app factory with CORS, authGuard hook, spend metering, and routes
 │   │   ├── index.ts           # Server entrypoint (listening on 0.0.0.0:3001)
 │   │   ├── loadEnv.ts         # .env loader side-effect module via process.loadEnvFile
 │   │   ├── hooks/             # Fastify preHandler hooks (authGuard.ts dual-mode OIDC + allowlist gate)
-│   │   ├── routes/            # Fastify plugins (auth.ts, routing.ts, ai.ts, device.ts, itineraries.ts, scout.ts, settings.ts)
+│   │   ├── routes/            # Fastify plugins (auth.ts, routing.ts, ai.ts, device.ts, itineraries.ts, scout.ts, settings.ts, spend.ts)
 │   │   ├── services/          # Business logic (authService, routeService, geocodeService, routeCache, spendMath, spendLedger, spendLedgerService, spendInfraMeter, deviceService, userJsonStore, itineraryStorageService, userSettingsService)
 │   │   │   ├── ai/            # Provider-neutral AI abstraction, shared tool helpers & alert copywriting (aiService, aiRegistry, promptBuilder, schemaParser, toolHelpers)
 │   │   │   │   └── openrouter/# OpenRouter provider implementation (openrouterService, openrouterCatalog)

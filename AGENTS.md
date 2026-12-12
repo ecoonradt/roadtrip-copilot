@@ -14,7 +14,7 @@
 * **C. Android Auto Heads-Up Notifications:** Dispatches high-priority `NotificationCompat.MessagingStyle` heads-up cards over Google Maps using a stable notification ID (`2000`) and conversation identity (`setShortcutId("copilot_alerts")`). Alerts auto-dismiss via speech completion grace period, car session open, or driver action. (See [`docs/reference/android_auto_multitasking_architecture.md`](docs/reference/android_auto_multitasking_architecture.md)).
 * **D. Pace & Schedule Telemetry Engine:** Calculates dynamic ahead/behind schedule deltas relative to planned waypoint milestones, supporting both fixed ISO-dated itineraries and relative ad-hoc routes. Locks in-transit telemetry to confirmed milestones to eliminate parked departure errors.
 * **E. 100% Offline Resilience:** Operates with zero network dependency during drives. GPS satellite reception, local Haversine proximity calculations, on-device JSON itineraries, and local offline TextToSpeech run completely offline.
-* **F. Route Builder Web Studio (`route-builder/`):** Full-stack authoring studio (Fastify backend on `:3001`, React frontend on `:5173`). Features OSRM routing proxies, timeline schedule cascading, multi-stop Google Maps chunking, AI alert generation, Route Scout co-pilot powered by OpenRouter (`OpenRouterHarnessAdapter` with `~google/gemini-hydrogen-latest` & `~anthropic/claude-haiku-latest` defaults, per-user Settings model curation via `/api/settings`, and an 8-tool discovery, deterministic domain grounding, and structured suggestion library in `scoutTools.ts`), stateless dual-mode Google OIDC authentication (`HTTP-Only` web cookies + Android Bearer JWTs with `ALLOWED_EMAILS` allowlist gating and local dev bypass), and atomic Amazon S3 / local filesystem itinerary & settings persistence with ETag concurrency safety. Governed by [`route-builder/AGENTS.md`](route-builder/AGENTS.md).
+* **F. Route Builder Web Studio (`route-builder/`):** Full-stack authoring studio (Fastify backend on `:3001`, React frontend on `:5173`). Features OSRM routing proxies, timeline schedule cascading, multi-stop Google Maps chunking, AI alert generation, Route Scout co-pilot powered by OpenRouter (`OpenRouterHarnessAdapter` with `~google/gemini-hydrogen-latest` & `~anthropic/claude-haiku-latest` defaults, per-user Settings model curation via `/api/settings`, and an 8-tool discovery, deterministic domain grounding, and structured suggestion library in `scoutTools.ts`), stateless dual-mode Google OIDC authentication (`HTTP-Only` web cookies + Android Bearer JWTs with `ALLOWED_EMAILS` allowlist gating and local dev bypass), atomic Amazon S3 / local filesystem itinerary & settings persistence with ETag concurrency safety, and atomic per-user AI/tool/infra spend ledgers (`users/{email}/spend.json` / `itineraries/.spend/{safeEmail}.json`, inspectable via `GET /api/spend` and `scripts/check_spend.sh`). Governed by [`route-builder/AGENTS.md`](route-builder/AGENTS.md).
 
 ---
 
@@ -85,6 +85,10 @@ The canonical repository directory layout and architectural component map is mai
   ```bash
   cd route-builder && npm run test:frontend  # src/
   cd route-builder && npm run test:backend   # server/
+  ```
+* **Inspect Per-User Spend Ledger:**
+  ```bash
+  cd route-builder && npm run spend -- --local   # or --cloud, --json, --aws-bill, --aws-metrics
   ```
 
 ### Cloud Infrastructure & CI/CD Commands (`infra/` & `scripts/`)
