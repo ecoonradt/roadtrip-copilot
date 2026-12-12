@@ -2,6 +2,7 @@ import type dns from 'node:dns';
 import type { SSMClient } from '@aws-sdk/client-ssm';
 import type { RouteService } from '../../routeService.js';
 import type { ToolDeclaration } from '../../../types/ai.js';
+import type { ToolUsageEvent } from '../../../types/spend.js';
 import type { ScoutScope, ScoutSuggestion, ScoutTripContext, ScoutWaypointSummary } from '../../../types/scout.js';
 
 export type ScoutToolDeclaration = ToolDeclaration;
@@ -48,6 +49,7 @@ export interface ScoutToolExecutionContext {
   scope?: ScoutScope;
   abortSignal?: AbortSignal;
   groundingCache?: TurnGroundingCache;
+  onToolUsage?: (event: ToolUsageEvent) => void | Promise<void>;
 }
 
 export type DnsLookupAddress = dns.LookupAddress;

@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import type { S3Client } from '@aws-sdk/client-s3';
 import {
   LocalUserJsonStore,
@@ -81,9 +82,11 @@ export class LocalSpendLedgerService implements ISpendLedgerService {
 
   constructor(options: LocalSpendLedgerOptions = {}) {
     this.now = options.now;
+    const configuredDir = process.env.SPEND_LEDGER_LOCAL_DIR?.trim();
+    const spendDir = options.spendDir || (configuredDir ? path.resolve(configuredDir) : undefined);
     this.store = new LocalUserJsonStore<UserSpendLedger>({
       spec: SPEND_LEDGER_SPEC,
-      dir: options.spendDir,
+      dir: spendDir,
       defaultLockTimeoutMs: options.defaultLockTimeoutMs ?? DEFAULT_SPEND_LOCK_TIMEOUT_MS,
     });
   }

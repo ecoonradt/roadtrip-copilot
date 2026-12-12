@@ -3,6 +3,7 @@ import { AiService, InvalidModelError } from '../services/ai/aiService.js';
 import { defaultAiService } from '../services/ai/aiRegistry.js';
 import { MalformedAiResponseError } from '../services/ai/schemaParser.js';
 import type { WaypointContext, DayTitleContext } from '../types/ai.js';
+import type { AiUsageEvent } from '../types/spend.js';
 
 export interface AiPluginOptions {
   aiService?: AiService;
@@ -35,6 +36,14 @@ export const aiRoutes: FastifyPluginAsync<AiPluginOptions> = async (
         });
       }
 
+      if (Array.isArray(waypoints) && waypoints.length > 0) {
+        request.spendContext?.setOperation('copilot_batch_alerts');
+      }
+
+      const onUsage = (event: AiUsageEvent) => {
+        request.spendContext?.addAiUsage(event);
+      };
+
       try {
         await aiService.assertAvailable(preferredEngine, apiKey);
         await aiService.resolveModelId(modelId, 'copywriter', preferredEngine);
@@ -55,6 +64,7 @@ export const aiRoutes: FastifyPluginAsync<AiPluginOptions> = async (
             apiKey,
             preferredEngine,
             modelId,
+            onUsage,
           });
           return reply.status(200).send(batchResult);
         }
@@ -65,6 +75,7 @@ export const aiRoutes: FastifyPluginAsync<AiPluginOptions> = async (
             apiKey,
             preferredEngine,
             modelId,
+            onUsage,
           });
           return reply.status(200).send(singleResult);
         }
@@ -117,7 +128,14 @@ export const aiRoutes: FastifyPluginAsync<AiPluginOptions> = async (
       try {
         const result = await aiService.generateDayTitle(
           { dayNumber: dayNumber ?? 1, stops },
-          { apiKey, preferredEngine, modelId }
+          {
+            apiKey,
+            preferredEngine,
+            modelId,
+            onUsage: (event) => {
+              request.spendContext?.addAiUsage(event);
+            },
+          }
         );
         return reply.status(200).send(result);
       } catch (err: unknown) {
