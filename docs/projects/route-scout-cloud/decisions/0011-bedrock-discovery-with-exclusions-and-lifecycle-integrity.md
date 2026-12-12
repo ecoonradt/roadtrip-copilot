@@ -3,7 +3,10 @@
 * **Date:** 2026-10-23
 * **Status:** Superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md)
 * **Deciders:** Eric, Antigravity
-* **Related Work Package:** [`WP-03-bedrock-adapter-and-model-selection.md`](../plan/active/WP-03-bedrock-adapter-and-model-selection.md)
+* **Related Work Package:** [`WP-03-bedrock-adapter-and-model-selection.md`](../plan/archive/WP-03-bedrock-adapter-and-model-selection.md)
+
+> [!NOTE]
+> **Superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md):** AWS-driven Bedrock model discovery and `BEDROCK_EXCLUDED_MODEL_IDS` were retired when the AI backend migrated to OpenRouter (`OpenRouterHarnessAdapter`) with per-user catalog curation (`SettingsModal.tsx` and `/api/settings`). Preserved for historical context.
 
 ---
 

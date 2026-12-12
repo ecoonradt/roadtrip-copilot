@@ -1,6 +1,6 @@
 # Cloud Architecture Blueprint: Next-Generation Route Studio, Auth, Billing & AWS Deployment
 
-This document defines the production cloud architecture for **Roadtrip Co-Pilot**. It records the platform's transition from local CLI tooling to an ultra-fast, multi-provider cloud architecture hosted entirely on **Amazon Web Services (AWS)**—including **Amazon Bedrock** for single-bill AI routing, **Amazon S3** for zero-maintenance persistence, **zero-trust dual-mode authentication** (serving both the Web Studio and the Android app), **total-cost-recovery billing**, and **zero-idle-cost cloud deployment**.
+This document defines the production cloud architecture for **Roadtrip Co-Pilot**. It records the platform's transition from local CLI tooling to an ultra-fast, multi-provider cloud architecture hosted on **Amazon Web Services (AWS)**—using **OpenRouter** (`OpenRouterHarnessAdapter`, [ADR-0014](decisions/0014-openrouter-unified-ai-gateway.md)) as the unified frontier AI gateway, **Amazon S3** for zero-maintenance persistence (itineraries, per-user model settings, and spend/wallet ledgers), **zero-trust dual-mode authentication** (serving both the Web Studio and the Android app), **total-cost-recovery billing**, and **zero-idle-cost cloud deployment**.
 
 ---
 
@@ -15,13 +15,13 @@ flowchart LR
         AndroidOnline["Android App: Online Mode\n(On-the-Fly Route Scout & Cloud Sync)"]
     end
 
-    subgraph CloudHosted["Cloud-Hosted Backend on AWS (Fastify on Lambda + S3 + Bedrock)"]
+    subgraph CloudHosted["Cloud-Hosted Backend on AWS (Fastify on Lambda + S3 + OpenRouter)"]
         AuthGate["Zero-Trust Dual-Mode Auth Gate\n(Google OIDC · Web Cookies & Mobile Bearer JWT)"]
         Scout["Route Scout Conversational Co-Pilot\n(Day Scope & Waypoint Scope)"]
         Copywriter["Copilot Alert & Audio Copywriter\n(Single & Batch Generation)"]
         BackendTools["Discovery & Domain Grounding Tools\n(Web Search, Google Places, OSRM, Cascade)"]
-        AIRouter["AWS AI Engine: Amazon Bedrock\n(ConverseStream · Configurable Frontier Models)"]
-        S3Store["Amazon S3 Persistence Layer\n(User Itineraries & Prepaid Wallet Ledgers)"]
+        AIRouter["Unified AI Gateway: OpenRouter\n(Chat Completions SSE · Per-User Curated Frontier Models)"]
+        S3Store["Amazon S3 Persistence Layer\n(User Itineraries, Model Settings & Spend/Wallet Ledgers)"]
         BillingEngine["Token & Tool Metering Engine\n(Prepaid Usage Credit Pool + Fee Recovery)"]
     end
 
@@ -83,7 +83,7 @@ Road-trip planning requires two fundamentally different kinds of intelligence, a
    * Instead, the model invokes fast, deterministic backend domain tools (`resolve_and_standardize_place`, `snap_to_highway_corridor`, `calculate_detour_impact`, `simulate_schedule_cascade`) that ground the discovery into verified coordinates, standardized `place_name` / `address` / `ChIJ...` Place IDs, and exact cascade timing in under 100ms.
 
 ### The Tool Execution Lifecycle
-In standard function calling (AWS Bedrock Converse API, OpenAI spec, Anthropic spec), tool execution is a coordinated, turn-based loop where **your app's Fastify backend executes all tools**:
+In standard function calling (OpenRouter OpenAI-compatible Chat Completions API), tool execution is a coordinated, turn-based loop where **your app's Fastify backend executes all tools**:
 
 ```mermaid
 sequenceDiagram
@@ -91,25 +91,25 @@ sequenceDiagram
     actor Driver as Planner / Driver (Web or Android)
     participant Client as Web Studio / Android App
     participant Fastify as Fastify Server (AWS Lambda Container)
-    participant Bedrock as Amazon Bedrock (ConverseStream API)
+    participant OpenRouter as OpenRouter (Chat Completions SSE)
     participant Tools as Web Search + Google Places + OSRM
 
     Driver->>Client: "Find a great local pie or lunch stop near Capitol Reef and add it"
     Client->>Fastify: POST /api/ai/scout/chat/stream (SSE)
     Fastify-->>Client: SSE comment ": ping\n\n" (Immediate TTFB heartbeat for CloudFront)
-    Fastify->>Bedrock: ConverseStream({ messages, toolConfig })
-    Bedrock-->>Fastify: toolUse: [search_web("best local lunch pie near Torrey Capitol Reef UT")]
+    Fastify->>OpenRouter: POST /v1/chat/completions (stream + tools)
+    OpenRouter-->>Fastify: tool_calls: [search_web("best local lunch pie near Torrey Capitol Reef UT")]
     
     Fastify->>Client: SSE event: activity ("Searching web for local lunch spots near Capitol Reef...")
     Fastify->>Tools: Execute web search
-    Fastify->>Bedrock: Send toolResult (Discovers "Hunt & Gather" / "Gifford Homestead")
+    Fastify->>OpenRouter: Send tool role results (Discovers "Hunt & Gather" / "Gifford Homestead")
     
-    Bedrock-->>Fastify: toolUse: [resolve_and_standardize_place("Hunt & Gather, Torrey, UT"), calculate_detour_impact(...)]
+    OpenRouter-->>Fastify: tool_calls: [resolve_and_standardize_place("Hunt & Gather, Torrey, UT"), calculate_detour_impact(...)]
     Fastify->>Client: SSE event: activity ("Verifying Google Place ID, entrance coordinates & detour...")
     Fastify->>Tools: Parallel Promise.all: Google Places API (New) + OSRM /route (<90ms)
-    Fastify->>Bedrock: Send toolResult: { place_name: "Hunt & Gather", google_place_id: "ChIJ...", address: "...", detour_mins: 2 }
+    Fastify->>OpenRouter: Send tool role results: { place_name: "Hunt & Gather", google_place_id: "ChIJ...", address: "...", detour_mins: 2 }
     
-    Bedrock-->>Fastify: Stream tokens + json:suggestions (add_waypoint)
+    OpenRouter-->>Fastify: Stream tokens + propose_waypoint_actions / json:suggestions (add_waypoint)
     Fastify->>Client: SSE event: delta (text) + hydrated suggestions (JSON cards)
     Client->>Driver: Render prose + 1-click Apply card with verified Place ID
 ```
@@ -123,17 +123,18 @@ Having tools executed on the Fastify backend—rather than inside a generic CLI 
 4. **Server-Side Suggestion Hydration Backstop:** Because Fastify executes `resolve_and_standardize_place` during the turn, Fastify caches the verified `google_place_id`, `place_name`, `address`, and `lat`/`lng`. When parsing the LLM's final `json:suggestions` output, Fastify deterministically validates and hydrates those exact fields—guaranteeing zero hallucinated Place IDs and zero malformed Google Maps links.
 5. **Real-Time UI Activity Streaming:** As Fastify executes each tool, it immediately streams an SSE `activity` event to the client (`RouteScoutDrawer.tsx` or Android sheet), so the user sees live progress badges without delay.
 
-### The 7 Core Fastify Tools (2 Discovery + 5 Domain Grounding)
+### The 8 Core Fastify Tools (2 Discovery + 6 Domain Grounding & Suggestion)
 
 | Category | Tool Name | Parameters | Backend Implementation | Output to Model |
 | :--- | :--- | :--- | :--- | :--- |
-| **Discovery** | **`search_web`** | `query: string` | Web Search API (e.g., Brave Search / Tavily API) | Ranked web snippets & URLs for discovering scenic overlooks, best local restaurants, road conditions, mile markers, and local history. |
+| **Discovery** | **`search_web`** | `query: string` | Web Search API (Brave Search API) | Ranked web snippets & URLs for discovering scenic overlooks, best local restaurants, road conditions, mile markers, and local history. |
 | **Discovery** | **`read_url_content`** | `url: string` | Fast HTTP fetch + HTML-to-Markdown extractor | Clean article/page text from travel guides, NPS advisories, or venue pages. |
 | **Grounding** | **`resolve_and_standardize_place`** | `query: string, lat?: number, lng?: number, radius_miles?: number` | **Google Places API (New)** (`places:searchText` with targeted `fieldMask`) + `isValidGooglePlaceId` | Authoritative `google_place_id` (`ChIJ...`), standardized clean `place_name` (decoupled from display `name`), verified street `address`, entrance `lat`/`lng`, and operating hours. |
-| **Grounding** | **`snap_to_highway_corridor`** | `lat: number, lng: number, road_name?: string` | Queries OSRM `/nearest` (with Amazon Location Service fallback) | Exact coordinate on highway centerline, snapped distance (meters), road name. Guarantees `scenic_drive_by` triggers never leave the highway. |
+| **Grounding** | **`snap_to_highway_corridor`** | `lat: number, lng: number, road_name?: string` | Queries OSRM `/nearest` and active trip route polyline strictly (fail-loud per Rule 12) | Exact coordinate on highway centerline, snapped distance (meters), road name. Guarantees `scenic_drive_by` triggers never leave the highway. |
 | **Grounding** | **`calculate_detour_impact`** | `candidate_lat: number, candidate_lng: number, after_waypoint_id: string` | Runs OSRM `/route` comparing current leg vs leg with detour | Extra driving miles and minutes added to the itinerary. Enables Scout to warn: *"This stop adds 18 minutes of driving."* |
 | **Grounding** | **`simulate_schedule_cascade`** | `action: 'add' \| 'update' \| 'delete', target_waypoint_id: string, dwell_minutes?: number` | Runs in-memory `cascade.ts` engine | Shifted arrival/departure times for all downstream stops, timezone boundary crossings, and sunset warnings. |
 | **Grounding** | **`audit_corridor_waypoints`** | `day_number?: number` | Batch-checks all stops on active day against highway polyline, speed anomalies (<30 mph), and Place ID validity | Structured diagnostic report of off-highway drive-bys, missing physical addresses, or notification/category mismatches. |
+| **Suggestion** | **`propose_waypoint_actions`** | `actions: ScoutSuggestionInput[]` | Schema-validated structured action tool stored in per-turn grounding cache | Deterministic `add_waypoint`, `update_waypoint`, or `delete_waypoint` suggestion cards hydrated with verified `google_place_id` and coordinates. |
 
 ### Google Places API (New) & Routing Cost Strategy
 * **Phase 1 (Single User — $0.00/Month):**
@@ -141,64 +142,61 @@ Having tools executed on the Fastify backend—rather than inside a generic CLI 
   * Using a strict HTTP header `X-Goog-FieldMask: places.id,places.displayName,places.formattedAddress,places.location,places.types,places.regularOpeningHours` restricts billing to the lowest tier SKU and avoids unnecessary payload data.
   * **Hard Quota Cap:** Configure a daily/monthly request quota cap in the Google Cloud Console strictly below the free-tier threshold so **it is impossible for Google Cloud to ever bill a single cent during Phase 1**.
 * **Phase 2 (Multi-User Paid Wallets — 100% Cost Recovery):**
-  * When paid user wallets are enabled, Fastify tracks the exact number of `resolve_and_standardize_place` and `search_web` calls executed during a turn and adds their exact per-call API cost (~$0.017 per Places lookup once past the free tier) to the Bedrock token deduction.
-* **Routing Resilience (OSRM + Amazon Location Service Fallback):**
-  * Public OSRM (`router.project-osrm.org`) remains the primary zero-cost routing engine. If shared AWS Lambda IPs ever encounter public OSRM rate-limiting, **Amazon Location Service Routes** (`@aws-sdk/client-location`, ~$0.0005 per request via IAM role on the single AWS bill) serves as a drop-in fallback.
+  * When paid user wallets are enabled, Fastify tracks the exact number of `resolve_and_standardize_place` and `search_web` calls executed during a turn and adds their exact per-call API cost (~$0.017 per Places lookup once past the free tier) to the OpenRouter AI cost (`usage.cost`) deduction.
+* **Strict Fail-Loud Routing (OSRM Only — Rule 12):**
+  * Public OSRM (`router.project-osrm.org`) serves all corridor snapping and detour calculations. Per `AGENTS.md` Rule 12 (no silent fallbacks), upstream OSRM failures bubble transparently to the caller rather than falling back to alternative routing providers or synthetic estimates.
 
 ---
 
-## 3. The Single-Bill AI Solution: Amazon Bedrock & Configurable Model Selection
+## 3. Unified Multi-Provider AI Gateway: OpenRouter & Per-User Model Settings
 
-Can we solve the AI routing and model access requirements **entirely within AWS** so the platform's compute, storage, and AI inference live under **one single AWS bill**?
+**OpenRouter** (`OpenRouterHarnessAdapter` in `route-builder/server/services/ai/openrouter/openrouterService.ts` and `openrouterCatalog.ts`) provides unified, pay-per-token access to current frontier models across Google, Anthropic, OpenAI, xAI, DeepSeek, and Moonshot behind one OpenAI-compatible Chat Completions SSE contract using Node 24 native `fetch`.
 
-**Yes, completely.** **Amazon Bedrock** is AWS's fully managed multi-model service. It solves model diversity, function calling, streaming, and prompt routing while consolidating compute, hosting, and AI inference onto your monthly AWS invoice.
+> [!NOTE]
+> **Architectural Evolution — Why OpenRouter Replaced Amazon Bedrock ([ADR-0014](decisions/0014-openrouter-unified-ai-gateway.md)):**  
+> Roadtrip Co-Pilot originally launched its cloud AI layer on Amazon Bedrock (`AwsBedrockHarnessAdapter`) to keep hosting and AI tokens on one AWS bill. In practice, Bedrock in `us-east-2` gated frontier models (Anthropic, OpenAI, xAI) behind account-level sales/support approvals, lacked Google Gemini models entirely, and required maintaining a custom multi-service-code AWS Price List normalizer and weekly scheduled pricing-refresh Lambda (`RefreshBedrockPricingFunction`). Because Route Scout already retrieves external API keys from AWS SSM Parameter Store (Google Places, Brave Search), switching to OpenRouter restored day-zero frontier model access across all major labs, provides exact per-call `usage.cost` directly in API responses, eliminates the pricing-refresh Lambda, and preserves **$0.00/month idle AWS hosting**.
 
 ```mermaid
 flowchart TD
-    Fastify[Fastify on AWS Lambda\nUsing @aws-sdk/client-bedrock-runtime] -->|Bedrock ConverseStream API\nConfigurable Model ID| BedrockRouter{Amazon Bedrock\nModel Selection & Routing}
+    Fastify["Fastify on AWS Lambda\n(Node 24 native fetch · SSM SecureString Key)"] -->|"OpenAI-Compatible SSE + Tools\nUser-Curated Model ID"| OpenRouterGateway{"OpenRouter AI Gateway\nModel Selection & Routing"}
     
-    BedrockRouter -->|Fast Copywriting & Low Latency\nHigh-Volume Daily Turns| GPT6Luna[OpenAI GPT-6 Luna\nMost Efficient Frontier Model]
-    BedrockRouter -->|Precision Voice Audio & Tool Use\nAgentic Road-Trip Reasoning| ClaudeSonnet[Anthropic Claude Sonnet 5.5\nFrontier Agentic Intelligence]
-    BedrockRouter -->|Deep Corridor Reasoning & Audits\nComplex Multi-Day Restructuring| GPT6Astra[OpenAI GPT-6 Astra / Claude Opus 5.5\nHeavyweight Reasoning Models]
-    BedrockRouter -->|Alternative Frontier Intelligence\nDocument & Browser Reasoning| Grok[xAI Grok 4.7 / Moonshot Kimi K3\nMulti-Vendor Bedrock Hub]
+    OpenRouterGateway -->|"Primary Route Scout Default\nBalanced Speed & Tool Grounding"| GeminiHydrogen["~google/gemini-hydrogen-latest\nDefault Route Scout Model"]
+    OpenRouterGateway -->|"Primary Copywriter Default\nFast Low-Cost Alert Generation"| ClaudeHaiku["~anthropic/claude-haiku-latest\nDefault Copywriter Model"]
+    OpenRouterGateway -->|"Deep Planning & Reasoning\nRecommended Frontier Tiers"| FrontierTiers["~anthropic/claude-sonnet-latest · ~openai/gpt-sol-latest\n~x-ai/grok-latest"]
+    OpenRouterGateway -->|"Best Value & Long-Context\nUser-Curated Catalog"| ValueTiers["~deepseek/deepseek-flash-latest · ~moonshotai/kimi-pro-latest\nFull Searchable Settings Catalog"]
 ```
 
-### Why Amazon Bedrock Fits This Project Perfectly
-1. **Consolidated Monthly AWS Invoice:** S3 static assets and itinerary storage, CloudFront CDN egress, Lambda compute, and Bedrock AI tokens all appear on your single AWS bill.
-2. **Zero AI API Keys & IAM Role Security:** You do not store AI API keys in `.env` files. The Lambda container assumes an **AWS IAM execution role** granting `bedrock:InvokeModelWithResponseStream`.
-3. **The Unified Bedrock Converse API (`Converse` & `ConverseStream`):** AWS provides a single, uniform SDK and schema across all models on Bedrock (OpenAI, Anthropic, xAI, Moonshot). Switching from OpenAI GPT-6 Luna to Claude Sonnet 5.5 requires changing a single model ID string (`openai.gpt-6-luna` vs `anthropic.claude-sonnet-5-5`).
-4. **Runtime Model Selection & Override:** Because all models share the `ConverseStream` contract, the Fastify backend supports **configurable model selection**:
-   * **Environment Defaults:** Set default models via `BEDROCK_SCOUT_MODEL_ID` (e.g. `anthropic.claude-sonnet-5-5` or `openai.gpt-6-luna`) and `BEDROCK_COPYWRITER_MODEL_ID` (e.g. `openai.gpt-6-luna`).
-   * **Per-Request / UI Selection:** Expose available models via `GET /api/ai/status` and allow the user to switch the active model in the Web Studio or Android app settings (e.g., choosing a fast, ultra-cheap model for quick turns vs. a heavyweight model for deep multi-day corridor restructuring).
-5. **Native Tool Use (Function Calling) & Streaming:** Bedrock's `ConverseStream` API natively handles function declarations (`toolConfig`), emits tool invocation payloads, accepts tool results, and streams tokens over HTTP.
-6. **Zero Idle Base Fee ($0.00/Month):** Bedrock on-demand pricing is billed strictly per token consumed. When idle, Bedrock costs **$0.00/month**.
+### Why OpenRouter Fits This Project
+1. **Immediate Multi-Provider Frontier Access:** A single `https://openrouter.ai/api/v1/chat/completions` integration unlocks current models from **Google (Gemini)**, **Anthropic (Claude)**, **OpenAI (GPT)**, **xAI (Grok)**, **DeepSeek**, and **Moonshot AI (Kimi)** without AWS account gating or per-vendor SDK glue.
+2. **Exact Per-Call Cost Telemetry (`usage.cost`):** Requesting `stream_options: { include_usage: true }` returns OpenRouter's exact raw USD `usage.cost` in completion payloads and final SSE stream chunks. `OpenRouterHarnessAdapter` converts that exact figure to integer nanodollars via `AiHarnessAdapter`'s `onUsage` callback—eliminating AWS Price List scrapers and weekly pricing-refresh Lambdas.
+3. **Environment Defaults & Per-User Model Settings (`GET/PUT /api/settings`):**
+   * **Server Defaults:** `OPENROUTER_SCOUT_MODEL_ID` defaults to `~google/gemini-hydrogen-latest` and `OPENROUTER_COPYWRITER_MODEL_ID` defaults to `~anthropic/claude-haiku-latest`, alongside a curated 9-model default enabled set (`DEFAULT_ENABLED_OPENROUTER_MODEL_IDS`).
+   * **Per-User Settings Persistence:** Users open the searchable, filterable **Settings** modal (`SettingsModal.tsx`) to inspect live per-1M token pricing from `GET /api/v1/models`, enable/disable any tool-capable text model, and set personal default Scout and Copywriter models—stored atomically per user (`users/{safeEmail}/settings.json` in S3 with `ETag` conditional writes; `itineraries/.settings/{safeEmail}.json` locally).
+4. **SSM Parameter Store Security & Fail-Loud Semantics:** Local dev reads `OPENROUTER_API_KEY` from `route-builder/.env`; production Lambda resolves `/roadtrip-copilot/openrouter-api-key` (`SecureString`) via cached AWS SSM lookups. Missing keys or unreachable OpenRouter catalogs surface explicitly (`available: false` / `HTTP 503`) with zero silent fallbacks.
+5. **Zero Idle Base Fee ($0.00/Month):** OpenRouter bills strictly on consumed tokens (`$0.00/month` idle fee).
 
-> [!IMPORTANT]
-> **Amazon Bedrock Multi-Vendor Frontier Catalog**  
-> Bedrock is not limited to legacy models or locked into a single provider. In AWS, Amazon Bedrock hosts the latest frontier models across **OpenAI (GPT-6 series: GPT-6 Luna, GPT-6 Sol, GPT-6.1 Sol, GPT-6 Astra)**, **Anthropic (Claude Sonnet 5.5, Claude Opus 5.5)**, **xAI (Grok 4.7)**, and **Moonshot AI (Kimi K3)**. Future agents and developers must leverage these modern frontier models via Bedrock's standardized `ConverseStream` API under the single consolidated AWS invoice.
+### Default & Recommended OpenRouter Model Tiers
 
-### Top Bedrock Models for Roadtrip Co-Pilot
-
-| Model | Provider on Bedrock | Role in Roadtrip Co-Pilot | Key Capabilities |
+| Model ID | Provider | Role in Roadtrip Co-Pilot | Positioning |
 | :--- | :--- | :--- | :--- |
-| **OpenAI GPT-6 Luna** | OpenAI | **Primary Fast Engine & Copywriter** | The most efficient GPT-6 model for focused, high-volume tasks. Microscopic latency and token costs, ideal for real-time Route Scout chat and 1-click alert copywriting. |
-| **Anthropic Claude Sonnet 5.5** | Anthropic | **Primary Co-Pilot & Stylist** | Clear leap forward on agentic tool use and negative constraints. Flawless execution of anticipatory future tense, highway centerline snapping, and JSON suggestion cards. |
-| **OpenAI GPT-6 Sol / GPT-6.1 Sol** | OpenAI | **Standard Co-Pilot & Analysis** | Strong, repeatable performance tuned for scale, agentic workflows, and corridor logistics. |
-| **OpenAI GPT-6 Astra** | OpenAI | **Deep Corridor Audit Engine** | The largest and most capable model from OpenAI to date, built for complex multi-day route restructuring and edge-case conflict resolution. |
-| **Anthropic Claude Opus 5.5** | Anthropic | **Flagship Multi-Day Architect** | Anthropic's most capable Opus model, handling long-running itineraries, timezone cascades, and multi-leg route auditing. |
-| **xAI Grok 4.7** | xAI | **Alternative Agentic Engine** | Frontier model built for long-horizon agentic workflows, live data verification, and tool dispatch. |
-| **Moonshot Kimi K3** | Moonshot AI | **Long-Context Corridor Engine** | 2.8-trillion-parameter MoE model with native vision and 1-million-token context window. |
+| **`~google/gemini-hydrogen-latest`** | Google | **Primary Route Scout Default** (`Best Overall`) | Default balanced model for multi-turn tool calling, corridor grounding, and anticipatory voice scripts. |
+| **`~anthropic/claude-haiku-latest`** | Anthropic | **Primary Copywriter Default** (`Fast Copywriter`) | Low-latency, low-cost generation ideal for single and batch waypoint alert copywriting. |
+| **`~anthropic/claude-sonnet-latest`** | Anthropic | **Deep Planning** | High-precision agentic tool execution, negative constraints, and complex corridor audits. |
+| **`~openai/gpt-sol-latest`** | OpenAI | **Strong Reasoning** | Repeatable multi-step reasoning, schedule math, and itinerary trade-off analysis. |
+| **`~x-ai/grok-latest`** | xAI | **Fast & Capable** | Responsive agentic web discovery and live corridor verification. |
+| **`~deepseek/deepseek-flash-latest`** | DeepSeek | **Best Value** | Economical high-throughput reasoning and discovery turns. |
+| **`~moonshotai/kimi-pro-latest`** | Moonshot AI | **Long-Context Corridor Engine** | Extended-context itinerary reviews and multi-day corridor analysis. |
 
 ### Architectural Flexibility: Adapter Seam Preserved
 Because Fastify uses the `AiHarnessAdapter` pattern, the app maintains complete architectural freedom:
-* **Primary Cloud Adapter:** `AwsBedrockHarnessAdapter` (using `@aws-sdk/client-bedrock-runtime` for single-bill AWS deployment).
-* **Adapter Seam Preserved:** `AiHarnessAdapter` remains the extension point for additional providers. `AwsBedrockHarnessAdapter` is the only adapter that ships today, registered through the `aiRegistry.ts` composition root; the legacy local CLI (`agy`), Gemini Studio adapters, and deterministic template generator were removed in M3 under Rule 12 (no silent fallbacks, [ADR-0001 §6](decisions/0001-amazon-bedrock-single-bill-ai.md#6-amendment-2026-10-23-no-offline-copy-engine-provider-only-adapter-seam)). The Web Studio names no AI vendor in its UI copy.
+* **Primary Cloud Adapter:** `OpenRouterHarnessAdapter` (`route-builder/server/services/ai/openrouter/openrouterService.ts`).
+* **Adapter Seam Preserved:** `AiHarnessAdapter` remains the extension point for additional providers. `OpenRouterHarnessAdapter` is the sole adapter registered through the `aiRegistry.ts` composition root (after retiring the initial `AwsBedrockHarnessAdapter` per [ADR-0014](decisions/0014-openrouter-unified-ai-gateway.md) and removing legacy local CLI/template fallbacks under Rule 12). The Web Studio names no AI vendor in unavailable-state UI copy (`src/constants/aiCopy.ts`).
 
 ---
 
 ## 4. Authentication & Access Gating: Dual-Mode Zero-Trust (Web + Android)
 
-Deploying the backend to the public internet with Bedrock AI inference attached to your AWS account requires immediate, airtight access gating. Furthermore, because **both the Web Studio and the Android App** will call `/api/*`, the authentication gate must cleanly support both browser sessions and native mobile clients.
+Deploying the backend to the public internet with metered OpenRouter AI inference and external APIs (Google Places, Brave Search) attached to your backend requires immediate, airtight access gating. Furthermore, because **both the Web Studio and the Android App** will call `/api/*`, the authentication gate must cleanly support both browser sessions and native mobile clients.
 
 ```mermaid
 flowchart TD
@@ -246,7 +244,7 @@ While payment is deferred during Phase 1 (when Eric is the sole authorized user)
 This system is not about high-margin SaaS subscriptions. The non-negotiable rule is: **Eric must never spend a single cent of his own money for other people to use his app.**
 
 To achieve true cost neutrality, user payments must cover **all four operational cost pillars**:
-1. **AI Token Spend:** AWS Bedrock inference charges (input + output tokens).
+1. **AI Inference Spend:** OpenRouter per-call charges (reported directly via `usage.cost`, plus OpenRouter's 5.5% credit top-up fee factored into wallet recovery calibration).
 2. **External Tool Call Spend:** Per-call costs for Google Places API (`resolve_and_standardize_place`) and Web Search (`search_web`) once past monthly free tiers.
 3. **Payment Processing Fees:** Stripe transaction fees ($0.30 + 2.9%).
 4. **Cloud Infrastructure Overhead:** AWS Lambda compute, S3 storage/requests, and CloudFront data egress.
@@ -262,10 +260,10 @@ flowchart LR
 
     subgraph DeductionFlow["Live Multi-Client Usage Deduction Engine (Web & Android)"]
         S3Ledger --> AIRequest[User runs Route Scout on Web OR Android]
-        AIRequest --> CheckFunds{Wallet Balance > $0.00?}
+        AIRequest --> CheckFunds{"Wallet Balance > $0.00?"}
         CheckFunds -->|No| BlockAI[HTTP 402 Payment Required\n'Top up wallet in Web Studio']
-        CheckFunds -->|Yes| ExecuteTurn[Execute Bedrock AI + Places/Web Tools]
-        ExecuteTurn --> ReadUsage[Sum Bedrock Token Cost + Tool Call Costs]
+        CheckFunds -->|Yes| ExecuteTurn[Execute OpenRouter AI + Places/Web Tools]
+        ExecuteTurn --> ReadUsage[Sum OpenRouter usage.cost + Tool Call Costs]
         ReadUsage --> Deduct[Deduct Total Cost × Recovery Factor\nAtomic S3 Conditional Write]
     end
 ```
@@ -277,7 +275,7 @@ Under the **Prepaid Credit Wallet pattern**:
 * When the user's credit balance reaches $0.00, AI features immediately lock (`HTTP 402`) across both the Web Studio and the Android app until they top up.
 * **Zero Financial Risk:** It is mathematically impossible for a user to incur debt on Eric's credit card.
 
-### Covering Stripe, Tool & Infrastructure Fees
+### Covering Stripe, OpenRouter, Tool & Infrastructure Fees
 When a user pays via Stripe, Stripe charges **2.9% + $0.30** per transaction ($0.59 on a $10.00 deposit).
 
 > [!NOTE]
@@ -286,12 +284,12 @@ When a user pays via Stripe, Stripe charges **2.9% + $0.30** per transaction ($0
 
 * **Option A (Net Balance Crediting — Zero Owner Float):**
   * User deposits $10.00 $\to$ Wallet credited with net proceeds (**$9.41**).
-  * Turns deduct exact raw Bedrock token cost + exact tool call cost.
+  * Turns deduct exact OpenRouter AI cost + exact tool call cost (calibrated for OpenRouter top-up fees).
 * **Option B (Recovery Markup Factor — User Preferred):**
   * User deposits $10.00 $\to$ Wallet credited with **$10.00**.
   * Each AI turn deducts:
-    $$\text{Turn Deduction} = (\text{Bedrock Token Cost} + \text{Tool Call Cost}) \times 1.25$$
-  * That $1.25\times$ recovery multiplier absorbs the Stripe fee and AWS Lambda/S3/CloudFront overhead automatically as credits are consumed.
+    $$\text{Turn Deduction} = (\text{OpenRouter AI Cost} + \text{Tool Call Cost}) \times 1.25$$
+  * That $1.25\times$ recovery multiplier absorbs the Stripe fee, OpenRouter's 5.5% credit top-up fee, and AWS Lambda/S3/CloudFront overhead automatically as credits are consumed.
 
 ### Multi-Client Wallet Consumption (Avoiding Play Store 30% Tax)
 When the Android app uses Route Scout in Phase 2, how does billing work without triggering Google Play Store's 15–30% commission or requiring the Google Play Billing SDK?
@@ -313,9 +311,9 @@ flowchart TD
     
     CloudFront -->|Path: /api/* (API & SSE Stream)| LambdaContainer[AWS Lambda with Web Adapter\n• Fastify Node.js Container\n• Scales to 0 when idle ($0.00/mo)\n• Immediate SSE Heartbeat (: ping)]
     
-    LambdaContainer -->|Read/Write JSON| S3Data[Amazon S3: App Data Prefix\n• users/{email}/itineraries/*.json\n• users/{email}/wallet.json\n• Cost: ~$0.001/mo]
-    LambdaContainer --> Bedrock[Amazon Bedrock\n• IAM Role Auth · Single Bill]
-    LambdaContainer --> ExternalTools[Google Places API · Web Search · OSRM]
+    LambdaContainer -->|Read/Write JSON| S3Data["Amazon S3: App Data Prefix\n• users/{email}/itineraries/*.json\n• users/{email}/settings.json\n• users/{email}/spend.json & wallet.json\n• Cost: ~$0.001/mo"]
+    LambdaContainer --> OpenRouter["OpenRouter AI Gateway\n• SSM SecureString Key · Exact usage.cost"]
+    LambdaContainer --> ExternalTools["Google Places API · Web Search · OSRM"]
 ```
 
 ### Component Breakdown on AWS
@@ -347,7 +345,7 @@ To prevent local development instances from colliding with or mutating the produ
 | Subsystem | Local Feature Development (`npm run dev`) | Production Cloud Runtime (AWS) | Rationale |
 | :--- | :--- | :--- | :--- |
 | **Itinerary & State Persistence** | **Local Filesystem (`itineraries/*.json`)** | **Amazon S3 (`s3://.../users/{email}/...`)** | Guarantees strict data store isolation so local feature work never reads, overwrites, or races against production S3 data. |
-| **AI Inference (Scout & Copywriter)** | **Amazon Bedrock** (via the ambient AWS credential chain; injected mock adapters in tests) | **Amazon Bedrock** (via Lambda IAM Execution Role) | `@aws-sdk/client-bedrock-runtime` transparently uses the ambient credential chain in both environments so AI behavior matches production. |
+| **AI Inference (Scout & Copywriter)** | **OpenRouter** (`OPENROUTER_API_KEY` in `route-builder/.env`; injected mock adapters in tests) | **OpenRouter** (via AWS SSM `SecureString` `/roadtrip-copilot/openrouter-api-key`) | Identical OpenRouter Chat Completions API and model catalog in both environments so AI behavior matches production. |
 | **Authentication & Wallet Gate** | **Local Dev Bypass** (`AUTH_ENABLED !== 'true'`, optional toggle when testing auth) | **Google OIDC + `ALLOWED_EMAILS` + S3 Wallet** | Eliminates OAuth redirect and billing friction during routine UI/engine feature development. |
 | **Routing, Cascade & Grounding Tools** | **Local Fastify Process** (OSRM, Nominatim, Places, Web Search) | **Lambda Fastify Container** | Stateless outbound discovery/grounding calls work identically in both environments. |
 
@@ -357,10 +355,10 @@ To prevent local development instances from colliding with or mutating the produ
 
 The cloud architecture on AWS is **10x to 30x faster** than the local CLI harness:
 
-| Performance Dimension | Local CLI Harness (historical, removed in M3) | Production Cloud Architecture on AWS | Improvement Factor |
+| Performance Dimension | Local CLI Harness (historical prototype) | Production Cloud Architecture on AWS | Improvement Factor |
 | :--- | :--- | :--- | :--- |
 | **Process Startup & Init** | 1,500ms – 3,000ms (Spawns Node/Python child process, resolves paths) | **0ms** (Warm container instance) | **Instant** |
-| **Time to First Token (TTFT)** | 12,000ms – 25,000ms (CLI agent sets up ReAct environment) | **350ms – 600ms** (Immediate SSE `: ping` + Bedrock stream) | **20x–40x Faster** |
+| **Time to First Token (TTFT)** | 12,000ms – 25,000ms (CLI agent sets up ReAct environment) | **350ms – 600ms** (Immediate SSE `: ping` + OpenRouter SSE stream) | **20x–40x Faster** |
 | **Place ID & Address Grounding** | 10,000ms – 30,000ms (Scrapes web search results trying to find `ChIJ...`) | **60ms – 90ms** (`resolve_and_standardize_place` via Google Places API) | **200x Faster & Deterministic** |
 | **Highway Corridor Snapping** | 5,000ms – 15,000ms (Agent writes bash scripts, runs curl/python) | **15ms – 45ms** (Fastify OSRM `/nearest` + Haversine) | **300x Faster** |
 | **Parallel Tool Execution** | Sequential (Agent runs shell commands one-by-one) | **Concurrent** (`Promise.all` executes multiple checks in <90ms) | **Massive** |
@@ -369,93 +367,72 @@ The cloud architecture on AWS is **10x to 30x faster** than the local CLI harnes
 
 ---
 
-## 8. Implementation Blueprint: Fastify Bedrock Adapter & Tool Loop
+## 8. Implementation Blueprint: Fastify OpenRouter Adapter & Tool Loop
 
-The Fastify server architecture integrates dual-mode authentication, S3 persistence, configurable Amazon Bedrock streaming with tools, and immediate SSE heartbeats:
+The Fastify server architecture integrates dual-mode authentication, S3 persistence, per-user OpenRouter model selection and streaming with tools, exact per-call `usage.cost` metering, and immediate SSE heartbeats:
 
 ```typescript
-// Conceptual Bedrock Adapter in server/services/ai/bedrock/bedrockService.ts
-import {
-  BedrockRuntimeClient,
-  ConverseStreamCommand,
-} from '@aws-sdk/client-bedrock-runtime';
+// Conceptual OpenRouter Adapter in server/services/ai/openrouter/openrouterService.ts
+import { SSMClient, GetParametersCommand } from '@aws-sdk/client-ssm';
 import type { AiHarnessAdapter } from '../aiService.js';
+import type { GenerateOptions, GenerateStreamWithToolsResult, ToolDeclaration } from '../../../types/ai.js';
 import type { ScoutStreamEvent } from '../../../types/scout.js';
+import { DEFAULT_OPENROUTER_SCOUT_MODEL_ID } from './openrouterCatalog.js';
 
-export class AwsBedrockHarnessAdapter implements AiHarnessAdapter {
-  readonly id = 'bedrock';
-  readonly name = 'Amazon Bedrock (Single AWS Bill)';
-  private client: BedrockRuntimeClient;
-  private defaultModelId: string;
+export class OpenRouterHarnessAdapter implements AiHarnessAdapter {
+  readonly id = 'openrouter';
+  readonly name = 'OpenRouter';
+  private readonly defaultScoutModelId: string;
 
-  constructor(options: { modelId?: string; region?: string } = {}) {
-    // Uses Lambda's ambient IAM execution role automatically (zero AI API keys needed)
-    this.client = new BedrockRuntimeClient({
-      region: options.region || process.env.AWS_REGION || 'us-east-1',
-    });
-    this.defaultModelId =
-      options.modelId ||
-      process.env.BEDROCK_SCOUT_MODEL_ID ||
-      'anthropic.claude-sonnet-5-5';
+  constructor(options: { scoutModelId?: string; region?: string } = {}) {
+    // Resolves OPENROUTER_API_KEY locally or /roadtrip-copilot/openrouter-api-key via SSM in Lambda
+    this.defaultScoutModelId =
+      options.scoutModelId ||
+      process.env.OPENROUTER_SCOUT_MODEL_ID ||
+      DEFAULT_OPENROUTER_SCOUT_MODEL_ID; // '~google/gemini-hydrogen-latest'
   }
 
   async isAvailable(): Promise<boolean> {
+    // Checks API key resolution + live catalog reachability
     return true;
   }
 
   /**
-   * Executes streaming tool calling loop using Bedrock's standardized ConverseStream API.
-   * Supports runtime modelId override so the user can select any configured Bedrock model.
+   * Executes streaming tool-calling loop using OpenRouter's Chat Completions SSE API.
+   * Supports per-user modelId selection and emits exact usage.cost via options.onUsage.
    */
   async generateStreamWithTools(
     prompt: string,
     tools: ToolDeclaration[],
     dispatcher: (name: string, args: Record<string, unknown>) => Promise<unknown>,
     onChunk: (event: ScoutStreamEvent) => void,
-    options?: { modelId?: string }
-  ): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
-    const activeModelId = options?.modelId || this.defaultModelId;
-    // 1. Emit immediate SSE heartbeat comment (: ping\n\n) to keep CloudFront connection open
-    // 2. Build messages and toolConfig (search_web, read_url_content + 5 domain tools)
-    // 3. Invoke ConverseStreamCommand with activeModelId
-    // 4. Process stream chunks: text delta and toolUse events
-    // 5. Dispatch Fastify tools in parallel via Promise.all, streaming SSE activity badges
-    // 6. Cache verified Google Place IDs from resolve_and_standardize_place for deterministic post-hydration
-    // 7. Send toolResult back to Bedrock; stream final answer and return token usage metrics
+    options?: GenerateOptions
+  ): Promise<GenerateStreamWithToolsResult> {
+    const activeModelId = options?.modelId || this.defaultScoutModelId;
+    // 1. Resolve API key (env override or cached SSM SecureString)
+    // 2. POST /api/v1/chat/completions with stream: true, stream_options: { include_usage: true }, and tools
+    // 3. Process SSE chunks: text delta, reasoning hygiene, and tool_calls events
+    // 4. Dispatch Fastify tools in parallel via Promise.all, streaming SSE activity badges
+    // 5. Cache verified Place IDs from resolve_and_standardize_place & propose_waypoint_actions cards
+    // 6. Send tool role results back to OpenRouter; convert exact usage.cost to integer nanodollars for onUsage
   }
 }
 ```
 
 ---
 
-## 9. Phased Rollout Roadmap
+## 9. Phased Rollout Overview
 
-### Phase 1: Private Single-User AWS Deployment ($0.00/Month)
-- [ ] **Step 1: Dual-Mode Auth & Allowlist Gating**
-  - Implement Google OIDC SSO via `@fastify/oauth2`, `@fastify/jwt`, and `@fastify/cookie`.
-  - Support both Web Session Cookies and Android `Authorization: Bearer` tokens in the Fastify `preHandler` hook, verified against `ALLOWED_EMAILS`.
-  - Add Google Sign-In prompt in the React Web Studio.
-- [ ] **Step 2: Amazon S3 Itinerary Storage Service**
-  - Implement S3 storage adapter in `itineraryStorageService.ts` (`s3://.../users/{email}/itineraries/*.json`) while retaining local filesystem fallback for offline dev.
-- [ ] **Step 3: Amazon Bedrock Adapter & Configurable Model Selector**
-  - Implement `AwsBedrockHarnessAdapter` using `@aws-sdk/client-bedrock-runtime` (`ConverseStreamCommand`).
-  - Support configurable model selection (`BEDROCK_SCOUT_MODEL_ID`, `BEDROCK_COPYWRITER_MODEL_ID`, plus UI model picker).
-- [ ] **Step 4: Discovery + Deterministic Domain Tool Library**
-  - Implement the 7 tools in `server/services/scout/scoutTools.ts` (and `server/services/scout/tools/`):
-    - Web Discovery: `search_web` and `read_url_content`.
-    - Domain Grounding: `resolve_and_standardize_place` (Google Places API New with free-tier hard quota cap in GCP), `snap_to_highway_corridor`, `calculate_detour_impact`, `simulate_schedule_cascade`, and `audit_corridor_waypoints`.
-  - Add `"delete_waypoint"` action support to `ScoutSuggestion` parser alongside `"add_waypoint"` and `"update_waypoint"`.
-  - Add server-side Place ID & address hydration from cached tool results.
-- [ ] **Step 5: AWS Zero-Idle Deployment**
-  - Build static React bundle to S3 and distribute via CloudFront.
-  - Containerize Fastify backend with AWS Lambda Web Adapter (`Dockerfile`) and SSE heartbeat (`: ping\n\n`).
-  - Route `/api/*` to Lambda and `/*` to S3 via CloudFront.
+> See [`plan/ROADMAP.md`](plan/ROADMAP.md) for live milestone status and completed/active Work Packages.
+
+### Phase 1: Private Single-User AWS Deployment ($0.00/Month Idle)
+* **Dual-Mode Auth & Allowlist Gating:** Google OIDC SSO (`@fastify/oauth2`, `@fastify/jwt`, `@fastify/cookie`) supporting Web Session Cookies and Android `Authorization: Bearer` tokens verified against `ALLOWED_EMAILS`.
+* **Amazon S3 Persistence Service:** S3 storage adapters (`s3://.../users/{email}/itineraries/*.json` and `users/{email}/settings.json`) with `ETag` conditional writes and isolated local filesystem storage (`itineraries/`) for offline dev.
+* **OpenRouter Unified AI Gateway & Per-User Model Settings:** `OpenRouterHarnessAdapter` (`OPENROUTER_SCOUT_MODEL_ID`, `OPENROUTER_COPYWRITER_MODEL_ID`, curated 11-model defaults) plus `GET`/`PUT /api/settings` and the searchable `SettingsModal` catalog picker.
+* **Discovery, Grounding & Suggestion Tool Library:** 8 server-side tools in `server/services/scout/scoutTools.ts` (`search_web`, `read_url_content`, `resolve_and_standardize_place`, `snap_to_highway_corridor`, `calculate_detour_impact`, `simulate_schedule_cascade`, `audit_corridor_waypoints`, `propose_waypoint_actions`), `"delete_waypoint"` support, and server-side Place ID hydration.
+* **Per-User Spend Tracking:** Provider-neutral `onUsage` cost metering (`OpenRouterHarnessAdapter` `usage.cost` + Google Places / Brave Search / AWS infra list rates) recorded atomically to `users/{email}/spend.json`.
+* **AWS Zero-Idle Deployment:** Static React bundle on S3 + CloudFront, containerized Fastify backend on AWS Lambda Web Adapter with SSE heartbeats (`: ping\n\n`), and CDK + GitHub Actions CI/CD.
 
 ### Phase 2: Android Cloud Client & Multi-User Cost-Recovery Expansion
-- [ ] **Step 6: Android Tier 1 (Offline Editing) & Tier 2 (Cloud Route Scout & Sync)**
-  - Implement on-the-fly stop deletion/skipping, local cascade, and offline Google Maps URL regeneration on Android (see [android_route_editing_and_cloud_client.md](../android-route-client/android_route_editing_and_cloud_client.md)).
-  - Connect Android app to `/api/itineraries` (2-way S3 sync) and `/api/ai/scout/chat/stream` (mobile Route Scout bottom sheet) using native Google Sign-In.
-- [ ] **Step 7: Stripe Prepaid Checkout & S3 Atomic Wallet Ledger**
-  - Add Stripe Checkout session on the Web Studio for users to deposit $5.00 or $10.00 credit.
-  - Store user credit balance in `s3://.../users/{email}/wallet.json` using S3 conditional writes (`If-Match` ETag).
-  - Deduct `(Bedrock Token Cost + External Tool Call Cost) × Recovery Factor` in real time, gating requests with `HTTP 402` when balance reaches `$0.00`.
+* **Android Tier 1 (Offline Editing) & Tier 2 (Cloud Route Scout & Sync):** On-the-fly stop deletion/skipping, local cascade, and offline Google Maps URL regeneration on Android (see [android_route_editing_and_cloud_client.md](../android-route-client/android_route_editing_and_cloud_client.md)), plus `/api/itineraries` 2-way S3 sync and mobile Route Scout bottom sheet using native Google Sign-In.
+* **Stripe Prepaid Checkout & S3 Atomic Wallet Ledger:** Stripe Checkout session on the Web Studio for prepaid credit stored in `s3://.../users/{email}/wallet.json` using `If-Match` ETag writes, deducting `(OpenRouter AI Cost + External Tool Call Cost) × Recovery Factor` in real time and gating requests with `HTTP 402` when balance reaches `$0.00`.

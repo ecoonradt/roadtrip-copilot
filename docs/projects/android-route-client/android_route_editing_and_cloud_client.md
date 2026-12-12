@@ -44,7 +44,7 @@ flowchart TB
     subgraph AWSCloud["AWS Cloud Backend (route-builder/server on Lambda)"]
         FastifyAPI["Fastify API (/api/ai/scout/*, /api/itineraries/*)"]
         S3["Amazon S3 (User Itineraries & Prepaid Wallet)"]
-        Bedrock["Amazon Bedrock + Web Search + Google Places"]
+        OpenRouter["OpenRouter AI + Web Search + Google Places"]
     end
 
     MutateLocal --> OfflineCascade
@@ -62,7 +62,7 @@ flowchart TB
     MobileScout <-->|SSE Stream + Cards| FastifyAPI
     MobileScout -->|Apply Card Locally| MutateLocal
     FastifyAPI --> S3
-    FastifyAPI --> Bedrock
+    FastifyAPI --> OpenRouter
 ```
 
 ### Core Architectural Guardrails

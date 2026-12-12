@@ -9,6 +9,9 @@
   * Working Model: [`WORKING_MODEL.md`](../../WORKING_MODEL.md)
   * Architecture Decisions: [`DECISIONS.md`](../../DECISIONS.md), [`ADR-0001`](../../decisions/0001-amazon-bedrock-single-bill-ai.md), [`ADR-0004`](../../decisions/0004-hybrid-local-dev-mode.md), [`ADR-0005`](../../decisions/0005-cdk-iac-and-github-actions-cicd.md), [`ADR-0010`](../../decisions/0010-bedrock-inference-profiles-and-model-catalog.md), [`ADR-0011`](../../decisions/0011-bedrock-discovery-with-exclusions-and-lifecycle-integrity.md)
 
+> [!NOTE]
+> **Historical Record — Superseded in Production:** This archived work package records the original Bedrock M3 implementation. The production AI backend has since migrated to OpenRouter (`OpenRouterHarnessAdapter`) with per-user model settings per [ADR-0014](../../decisions/0014-openrouter-unified-ai-gateway.md) and [`docs/archive/openrouter_provider_and_model_settings.md`](../../../../archive/openrouter_provider_and_model_settings.md).
+
 ---
 
 ## 1. Objective & Explicit Non-Goals

@@ -131,8 +131,8 @@ describe('RoadtripCopilotCloudStack', () => {
           BRAVE_SEARCH_API_KEY_SSM_PARAM: '/roadtrip-copilot/brave-search-api-key',
           OPENROUTER_API_KEY: '',
           OPENROUTER_API_KEY_SSM_PARAM: '/roadtrip-copilot/openrouter-api-key',
-          OPENROUTER_SCOUT_MODEL_ID: 'google/gemini-4-hydrogen',
-          OPENROUTER_COPYWRITER_MODEL_ID: 'anthropic/claude-haiku-5.5',
+          OPENROUTER_SCOUT_MODEL_ID: '~google/gemini-hydrogen-latest',
+          OPENROUTER_COPYWRITER_MODEL_ID: '~anthropic/claude-haiku-latest',
         }),
       },
     });
@@ -264,8 +264,8 @@ describe('RoadtripCopilotCloudStack', () => {
   });
 
   it('exports default OpenRouter model ID constants', () => {
-    expect(DEFAULT_OPENROUTER_SCOUT_MODEL_ID).toBe('google/gemini-4-hydrogen');
-    expect(DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID).toBe('anthropic/claude-haiku-5.5');
+    expect(DEFAULT_OPENROUTER_SCOUT_MODEL_ID).toBe('~google/gemini-hydrogen-latest');
+    expect(DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID).toBe('~anthropic/claude-haiku-latest');
   });
 
   it('does not grant Bedrock or AWS Price List IAM permissions or provision pricing-refresh resources', () => {

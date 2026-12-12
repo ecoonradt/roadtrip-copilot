@@ -3,9 +3,10 @@
 * **Date:** 2026-10-22
 * **Status:** Superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md)
 * **Deciders:** Eric, Antigravity
-* **Related Work Package:** [`WP-03-bedrock-adapter-and-model-selection.md`](../plan/active/WP-03-bedrock-adapter-and-model-selection.md)
+* **Related Work Package:** [`WP-03-bedrock-adapter-and-model-selection.md`](../plan/archive/WP-03-bedrock-adapter-and-model-selection.md)
 
-> **Partial supersession:** [ADR-0011](0011-bedrock-discovery-with-exclusions-and-lifecycle-integrity.md) replaces this ADR's curated catalog/admission policy with AWS-driven discovery and explicit exclusions. The default models, inference-profile/IAM requirements, and outstanding account-access limitation remain applicable. References below to a curated discovery allowlist describe the earlier decision, not the current admission policy.
+> [!NOTE]
+> **Superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md):** All Bedrock inference-profile handling, AWS-driven model discovery, and Bedrock IAM permissions were retired when the AI backend migrated to OpenRouter (`OpenRouterHarnessAdapter`) with per-user model settings. Earlier partial supersession by [ADR-0011](0011-bedrock-discovery-with-exclusions-and-lifecycle-integrity.md) replaced the curated catalog policy prior to Bedrock's retirement. Preserved for historical context.
 
 ---
 

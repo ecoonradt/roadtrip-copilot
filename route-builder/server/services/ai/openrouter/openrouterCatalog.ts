@@ -1,17 +1,15 @@
 import type { AiModelOption, AiModelPricing } from '../../../types/ai.js';
 
-export const DEFAULT_OPENROUTER_SCOUT_MODEL_ID = 'google/gemini-4-hydrogen';
-export const DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID = 'anthropic/claude-haiku-5.5';
+export const DEFAULT_OPENROUTER_SCOUT_MODEL_ID = '~google/gemini-hydrogen-latest';
+export const DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID = '~anthropic/claude-haiku-latest';
 
 export const DEFAULT_ENABLED_OPENROUTER_MODEL_IDS: readonly string[] = [
-  'google/gemini-4-hydrogen',
-  'anthropic/claude-haiku-5.5',
+  '~google/gemini-hydrogen-latest',
+  '~anthropic/claude-haiku-latest',
   '~anthropic/claude-sonnet-latest',
   '~openai/gpt-sol-latest',
   '~x-ai/grok-latest',
   '~deepseek/deepseek-flash-latest',
-  '~google/gemini-hydrogen-latest',
-  '~anthropic/claude-haiku-latest',
   '~google/gemini-flash-latest',
   '~openai/gpt-luna-latest',
   '~moonshotai/kimi-pro-latest',
@@ -24,12 +22,12 @@ export interface RecommendedOpenRouterTier {
 }
 
 export const RECOMMENDED_OPENROUTER_TIERS: readonly RecommendedOpenRouterTier[] = [
-  { rank: 1, badge: 'Best Overall', modelId: 'google/gemini-4-hydrogen' },
+  { rank: 1, badge: 'Best Overall', modelId: '~google/gemini-hydrogen-latest' },
   { rank: 2, badge: 'Deep Planning', modelId: '~anthropic/claude-sonnet-latest' },
   { rank: 3, badge: 'Strong Reasoning', modelId: '~openai/gpt-sol-latest' },
   { rank: 4, badge: 'Fast & Capable', modelId: '~x-ai/grok-latest' },
   { rank: 5, badge: 'Best Value', modelId: '~deepseek/deepseek-flash-latest' },
-  { rank: 6, badge: 'Fast Copywriter', modelId: 'anthropic/claude-haiku-5.5' },
+  { rank: 6, badge: 'Fast Copywriter', modelId: '~anthropic/claude-haiku-latest' },
 ];
 
 export const OPENROUTER_CATALOG_TTL_MS = 15 * 60 * 1000;

@@ -64,8 +64,8 @@ export type HeaderProps = Omit<AppHeaderProps, 'onSaveTrip' | 'onLogout'> & {
   onRenameTrip: (name: string) => void;
   currentTripName: string;
 };
-interface SidebarProps { onUpdateWaypoint: (id: string, update: Partial<Waypoint>) => void; onSelectLocation: (result: GeocodeResult) => void }
-interface DayProps { onSelectDay: (index: number) => void; onAddDay: () => void; onDeleteDay: (index: number) => void }
+interface SidebarProps { onUpdateWaypoint: (id: string, update: Partial<Waypoint>) => void; onSelectLocation: (result: GeocodeResult) => void; selectedModelId?: string }
+interface DayProps { onSelectDay: (index: number) => void; onAddDay: () => void; onDeleteDay: (index: number) => void; selectedCopywriterModelName?: string }
 type ModalProps = React.ComponentProps<typeof import('../components/ExportModal')['ExportModal']>;
 export function points(day: number): Waypoint[] {
   const base = day === 1 ? 33.1 : 33.6;

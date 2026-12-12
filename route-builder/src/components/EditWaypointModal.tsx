@@ -146,20 +146,41 @@ export const EditWaypointModal: React.FC<EditWaypointModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [overrideModelId, setOverrideModelId] = useState<string | null>(null);
 
   const copywriterModels = useMemo(
     () => (aiModels || []).filter((m) => m.role === 'copywriter' || m.role === 'both'),
     [aiModels]
   );
-  const hasSelectedModel = Boolean(
-    selectedModelId && copywriterModels.some((m) => m.id === selectedModelId)
+  const effectiveModelId = useMemo(() => {
+    if (overrideModelId && copywriterModels.some((m) => m.id === overrideModelId)) {
+      return overrideModelId;
+    }
+    if (selectedModelId && copywriterModels.some((m) => m.id === selectedModelId)) {
+      return selectedModelId;
+    }
+    return '';
+  }, [overrideModelId, selectedModelId, copywriterModels]);
+  const hasSelectedModel = Boolean(effectiveModelId);
+  const defaultModelName = useMemo(
+    () => copywriterModels.find((m) => m.id === selectedModelId)?.name,
+    [copywriterModels, selectedModelId]
   );
+  const isModelOverridden = Boolean(
+    overrideModelId && selectedModelId && effectiveModelId && effectiveModelId !== selectedModelId
+  );
+
+  // Reset local stop override whenever the saved default model changes
+  useEffect(() => {
+    setOverrideModelId(null);
+  }, [selectedModelId]);
 
   // Synchronize state when modal opens with a new waypoint
   useEffect(() => {
     genSeqRef.current += 1;
     setIsLoading(false);
     setError(null);
+    setOverrideModelId(null);
     if (!waypoint || !isOpen) return;
 
     setActiveTab(initialTab);
@@ -252,7 +273,7 @@ export const EditWaypointModal: React.FC<EditWaypointModalProps> = ({
 
     try {
       const result = await defaultAiQueue.enqueue(() =>
-        generateCopilotAlert(context, { modelId: selectedModelId })
+        generateCopilotAlert(context, { modelId: effectiveModelId })
       );
       if (seq !== genSeqRef.current) return;
       setTitle(result.title);
@@ -726,9 +747,20 @@ export const EditWaypointModal: React.FC<EditWaypointModalProps> = ({
                         {copywriterModels.length > 0 && (
                           <select
                             aria-label="Copywriter AI Model"
-                            value={hasSelectedModel ? selectedModelId : ''}
-                            onChange={(e) => onSelectModel?.(e.target.value)}
+                            value={hasSelectedModel ? effectiveModelId : ''}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setOverrideModelId(next === selectedModelId ? null : next);
+                              onSelectModel?.(next);
+                            }}
                             disabled={isLoading}
+                            title={
+                              isModelOverridden && defaultModelName
+                                ? `Stop override (default: ${defaultModelName})`
+                                : defaultModelName
+                                ? `Default alert model: ${defaultModelName}`
+                                : 'Select alert model for this stop'
+                            }
                             className="bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-sky-400 focus:outline-none cursor-pointer disabled:opacity-50"
                           >
                             {!hasSelectedModel && (

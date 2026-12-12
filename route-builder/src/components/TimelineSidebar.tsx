@@ -205,16 +205,19 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
     () => (aiModels || []).filter((m) => m.role === 'copywriter' || m.role === 'both'),
     [aiModels]
   );
-  const hasSelectedCopywriterModel = Boolean(
-    selectedModelId && copywriterModels.some((m) => m.id === selectedModelId)
+  const selectedCopywriterModel = useMemo(
+    () => copywriterModels.find((m) => m.id === selectedModelId),
+    [copywriterModels, selectedModelId]
   );
+  const hasSelectedCopywriterModel = Boolean(selectedCopywriterModel);
 
   const handleBatchGenerateAll = async () => {
     if (waypoints.length === 0 || isBatchGenerating || !hasSelectedCopywriterModel) return;
 
     setIsBatchGenerating(true);
     setBatchError(null);
-    setBatchProgress(`Generating alerts for ${waypoints.length} stops...`);
+    const modelSuffix = selectedCopywriterModel ? ` with ${selectedCopywriterModel.name}` : '';
+    setBatchProgress(`Generating alerts for ${waypoints.length} stops${modelSuffix}...`);
 
     try {
       const eligibleStops = cascadeResult.stops.filter((stop) => stop.type !== 'stop');
@@ -226,7 +229,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
         return;
       }
 
-      setBatchProgress(`Generating alerts for ${eligibleStops.length} stops...`);
+      setBatchProgress(`Generating alerts for ${eligibleStops.length} stops${modelSuffix}...`);
 
       const contexts: WaypointContext[] = eligibleStops.map((stop) => {
         const original = waypoints.find((w) => w.id === stop.id);
@@ -394,6 +397,8 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
                   ? AI_UNAVAILABLE_TOOLTIP
                   : !hasSelectedCopywriterModel
                   ? 'Select an AI copywriter model to generate alerts'
+                  : selectedCopywriterModel
+                  ? `Generate Co-Pilot audio alerts for all stops using ${selectedCopywriterModel.name}`
                   : 'Generate Co-Pilot audio alerts for all stops'
               }
             >

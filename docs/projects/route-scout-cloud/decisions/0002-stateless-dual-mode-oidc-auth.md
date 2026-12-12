@@ -8,11 +8,11 @@
 ---
 
 ## 1. Context & Problem Statement
-Deploying the Route Builder Fastify server to the public internet on AWS Lambda with Bedrock AI inference connected to an AWS account requires immediate, airtight access gating. Furthermore, two distinct clients interact with the cloud API:
+Deploying the Route Builder Fastify server to the public internet on AWS Lambda with metered AI inference (OpenRouter) and external APIs (Google Places, Brave Search) connected to the cloud backend requires immediate, airtight access gating. Furthermore, because **both the Web Studio and the Android App** will call `/api/*`, the authentication gate must cleanly support both browser sessions and native mobile clients.
 1. The **Route Builder Web Studio** (browser-based React SPA).
 2. The **Android Co-Pilot App** (native mobile client running Kotlin).
 
-We need an authentication gate that prevents unauthorized public traffic from incurring AWS costs, requires zero recurring monthly SaaS fees (no Clerk, Auth0, or Cognito MAU charges), and provides seamless native UX on both web and Android.
+We need an authentication gate that prevents unauthorized public traffic from incurring AWS or third-party AI/API costs, requires zero recurring monthly SaaS fees (no Clerk, Auth0, or Cognito MAU charges), and provides seamless native UX on both web and Android.
 
 ## 2. Decision Drivers
 * Zero monthly SaaS subscription fees ($0.00 base cost).

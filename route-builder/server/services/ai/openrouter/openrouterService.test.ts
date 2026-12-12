@@ -42,8 +42,8 @@ function makeJsonResponse(body: unknown, status = 200): Response {
 
 const SAMPLE_RAW_MODELS: OpenRouterRawModel[] = [
   {
-    id: 'google/gemini-4-hydrogen',
-    name: 'Google: Gemini 4 Hydrogen',
+    id: '~google/gemini-hydrogen-latest',
+    name: 'Google: Gemini Hydrogen Latest',
     description: 'High-efficiency frontier multimodal model',
     context_length: 1_048_576,
     architecture: { output_modalities: ['text'] },
@@ -51,13 +51,22 @@ const SAMPLE_RAW_MODELS: OpenRouterRawModel[] = [
     supported_parameters: ['tools', 'tool_choice', 'response_format'],
   },
   {
-    id: 'anthropic/claude-haiku-5.5',
-    name: 'Anthropic: Claude Haiku 5.5',
+    id: '~anthropic/claude-haiku-latest',
+    name: 'Anthropic: Claude Haiku Latest',
     description: 'Fast compact model',
     context_length: 200_000,
     architecture: { output_modalities: ['text'] },
     pricing: { prompt: '0.0000001', completion: '0.0000005', input_cache_read: '0.00000001' },
     supported_parameters: ['tools', 'tool_choice'],
+  },
+  {
+    id: 'google/gemini-4-hydrogen',
+    name: 'Google: Gemini 4 Hydrogen',
+    description: 'Versioned frontier multimodal model',
+    context_length: 1_048_576,
+    architecture: { output_modalities: ['text'] },
+    pricing: { prompt: '0.0000015', completion: '0.0000075', input_cache_read: '0.000000075' },
+    supported_parameters: ['tools', 'tool_choice', 'response_format'],
   },
   {
     id: 'anthropic/claude-sonnet-5.5',
@@ -215,9 +224,9 @@ describe('OpenRouterHarnessAdapter', () => {
       expect(ids).not.toContain('black-forest-labs/flux-pro');
       expect(ids).not.toContain('moonshotai/kimi-k3.1-pro');
 
-      const hydrogen = models.find((m) => m.id === 'google/gemini-4-hydrogen');
+      const hydrogen = models.find((m) => m.id === '~google/gemini-hydrogen-latest');
       expect(hydrogen).toMatchObject({
-        name: 'Gemini 4 Hydrogen',
+        name: 'Gemini Hydrogen Latest',
         provider: 'Google',
         role: 'both',
         supportsTools: true,
@@ -275,7 +284,7 @@ describe('OpenRouterHarnessAdapter', () => {
       });
 
       const models = await adapter.getAvailableModels();
-      expect(models.length).toBe(8);
+      expect(models.length).toBe(9);
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
       const catalog = adapter.getModelCatalog();
@@ -338,7 +347,7 @@ describe('OpenRouterHarnessAdapter', () => {
       });
 
       const out = await adapter.generate('Write alert JSON', {
-        modelId: 'anthropic/claude-haiku-5.5',
+        modelId: '~anthropic/claude-haiku-latest',
         onUsage: (evt) => {
           events.push(evt);
         },
@@ -350,7 +359,7 @@ describe('OpenRouterHarnessAdapter', () => {
       expect(events).toEqual([
         {
           providerId: 'openrouter',
-          modelId: 'anthropic/claude-haiku-5.5',
+          modelId: '~anthropic/claude-haiku-latest',
           inputTokens: 120,
           outputTokens: 45,
           cacheReadInputTokens: 20,

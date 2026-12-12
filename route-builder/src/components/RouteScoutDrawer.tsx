@@ -60,6 +60,7 @@ export interface RouteScoutDrawerProps {
   aiAvailable?: boolean;
   aiModels?: AiModelOption[];
   selectedModelId?: string;
+  defaultModelId?: string;
   onSelectModel?: (modelId: string) => void;
   onOpenSettings?: () => void;
   itineraryId?: string;
@@ -287,6 +288,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
   aiAvailable = true,
   aiModels = [],
   selectedModelId,
+  defaultModelId,
   onSelectModel,
   onOpenSettings,
   itineraryId,
@@ -455,6 +457,17 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
   );
   const hasSelectedModel = Boolean(
     selectedModelId && scoutModels.some((m) => m.id === selectedModelId)
+  );
+  const selectedModelName = useMemo(
+    () => scoutModels.find((m) => m.id === selectedModelId)?.name,
+    [scoutModels, selectedModelId]
+  );
+  const defaultModelName = useMemo(
+    () => scoutModels.find((m) => m.id === defaultModelId)?.name,
+    [scoutModels, defaultModelId]
+  );
+  const isModelOverridden = Boolean(
+    selectedModelId && defaultModelId && selectedModelId !== defaultModelId
   );
 
   const currentScopeKey = useMemo(
@@ -1193,6 +1206,13 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
                   value={hasSelectedModel ? selectedModelId : ''}
                   onChange={(e) => onSelectModel?.(e.target.value)}
                   disabled={isLoading}
+                  title={
+                    isModelOverridden && defaultModelName
+                      ? `Session override (default: ${defaultModelName})`
+                      : selectedModelName
+                      ? `Default Route Scout model: ${selectedModelName}`
+                      : 'Select Route Scout model'
+                  }
                   className="bg-slate-800 rounded-lg px-2 py-0.5 text-xs font-medium text-cyan-300 focus:outline-none truncate cursor-pointer disabled:opacity-50 min-w-0"
                 >
                   {!hasSelectedModel && (

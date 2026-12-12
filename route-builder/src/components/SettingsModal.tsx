@@ -4,21 +4,30 @@ import {
   X,
   Search,
   Settings,
-  SlidersHorizontal,
   RotateCcw,
   Check,
   Loader2,
   AlertCircle,
   Sparkles,
   Wrench,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import type { AiModelOption } from '../types/ai';
+import { groupModelsByProvider } from '../utils/aiModels';
 
 export type ModelSortOption = 'recommended' | 'price-asc' | 'price-desc' | 'name-asc';
 export type ModelFilterTab = 'all' | 'enabled' | 'scout';
 
 const INITIAL_VISIBLE_MODELS = 60;
 const VISIBLE_MODELS_STEP = 60;
+const APP_RECOMMENDATIONS_SECTION = 'App Recommendations';
+
+export interface SettingsModalSavePayload {
+  enabledModelIds: string[];
+  scoutModelId: string;
+  copywriterModelId: string;
+}
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -26,12 +35,44 @@ export interface SettingsModalProps {
   models: AiModelOption[];
   enabledModelIds: string[];
   defaultEnabledModelIds?: string[];
-  onSave: (enabledModelIds: string[]) => Promise<void> | void;
+  defaultScoutModelId?: string;
+  defaultCopywriterModelId?: string;
+  serverDefaultScoutModelId?: string;
+  serverDefaultCopywriterModelId?: string;
+  onSave: (payload: SettingsModalSavePayload) => Promise<void> | void;
   aiAvailable?: boolean;
   aiMessage?: string;
   isLoading?: boolean;
   loadError?: string | null;
   onRetryLoad?: () => void;
+}
+
+function isScoutEligibleModel(model: AiModelOption): boolean {
+  return model.role === 'scout' || model.role === 'both';
+}
+
+function isCopywriterEligibleModel(model: AiModelOption): boolean {
+  return model.role === 'copywriter' || model.role === 'both';
+}
+
+function resolveEligibleDefault(
+  preferredId: string | undefined,
+  serverFallbackId: string | undefined,
+  eligibleModels: AiModelOption[]
+): string {
+  if (preferredId && eligibleModels.some((m) => m.id === preferredId)) {
+    return preferredId;
+  }
+  if (serverFallbackId && eligibleModels.some((m) => m.id === serverFallbackId)) {
+    return serverFallbackId;
+  }
+  return eligibleModels[0]?.id ?? '';
+}
+
+interface SectionBaselineState {
+  enabledIds: Set<string>;
+  scoutModelId: string;
+  copywriterModelId: string;
 }
 
 function formatPriceUsd(value: number): string {
@@ -65,12 +106,25 @@ function blendedPriceScore(model: AiModelOption): number | null {
   return model.pricing.inputPerMillionUsd * 0.75 + model.pricing.outputPerMillionUsd * 0.25;
 }
 
+function compareModelsAlphabetically(a: AiModelOption, b: AiModelOption): number {
+  const nameCmp = a.name.localeCompare(b.name, undefined, {
+    sensitivity: 'base',
+    numeric: true,
+  });
+  if (nameCmp !== 0) return nameCmp;
+  return a.id.localeCompare(b.id, undefined, { sensitivity: 'base', numeric: true });
+}
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
   models,
   enabledModelIds,
   defaultEnabledModelIds,
+  defaultScoutModelId,
+  defaultCopywriterModelId,
+  serverDefaultScoutModelId,
+  serverDefaultCopywriterModelId,
   onSave,
   aiAvailable = true,
   aiMessage,
@@ -85,6 +139,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [groupByProvider, setGroupByProvider] = useState<boolean>(true);
   const [visibleCount, setVisibleCount] = useState<number>(INITIAL_VISIBLE_MODELS);
   const [draftEnabledIds, setDraftEnabledIds] = useState<Set<string>>(() => new Set(enabledModelIds));
+  const [draftScoutModelId, setDraftScoutModelId] = useState<string>(() => defaultScoutModelId ?? '');
+  const [draftCopywriterModelId, setDraftCopywriterModelId] = useState<string>(
+    () => defaultCopywriterModelId ?? ''
+  );
+  const [sectionBaseline, setSectionBaseline] = useState<SectionBaselineState>(() => ({
+    enabledIds: new Set(enabledModelIds),
+    scoutModelId: defaultScoutModelId ?? '',
+    copywriterModelId: defaultCopywriterModelId ?? '',
+  }));
+  const [manualSectionToggles, setManualSectionToggles] = useState<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
@@ -96,6 +160,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const previousFocusRef = useRef<{ focus?: () => void } | null>(null);
 
   useEffect(() => {
+    const hydrateDraftFromProps = () => {
+      const enabledSet = new Set(enabledModelIds);
+      const enabledModels = models.filter((m) => enabledSet.has(m.id));
+      const nextScout = resolveEligibleDefault(
+        defaultScoutModelId,
+        serverDefaultScoutModelId,
+        enabledModels.filter(isScoutEligibleModel)
+      );
+      const nextCopywriter = resolveEligibleDefault(
+        defaultCopywriterModelId,
+        serverDefaultCopywriterModelId,
+        enabledModels.filter(isCopywriterEligibleModel)
+      );
+      setDraftEnabledIds(enabledSet);
+      setDraftScoutModelId(nextScout);
+      setDraftCopywriterModelId(nextCopywriter);
+      setSectionBaseline({
+        enabledIds: new Set(enabledSet),
+        scoutModelId: nextScout,
+        copywriterModelId: nextCopywriter,
+      });
+      setManualSectionToggles({});
+    };
+
     if (isOpen && !wasOpenRef.current) {
       const active =
         typeof document !== 'undefined'
@@ -103,7 +191,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           : null;
       previousFocusRef.current = active && typeof active.focus === 'function' ? active : null;
       hasUserEditedRef.current = false;
-      setDraftEnabledIds(new Set(enabledModelIds));
+      hydrateDraftFromProps();
       setSaveError(null);
       setIsSaving(false);
       setSearchQuery('');
@@ -123,7 +211,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       !hasUserEditedRef.current &&
       (prevLoadingRef.current || Boolean(prevLoadErrorRef.current))
     ) {
-      setDraftEnabledIds(new Set(enabledModelIds));
+      hydrateDraftFromProps();
     } else if (!isOpen && wasOpenRef.current) {
       if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
         previousFocusRef.current.focus();
@@ -133,7 +221,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     wasOpenRef.current = isOpen;
     prevLoadingRef.current = isLoading;
     prevLoadErrorRef.current = loadError;
-  }, [isOpen, enabledModelIds, isLoading, loadError]);
+  }, [
+    isOpen,
+    models,
+    enabledModelIds,
+    defaultScoutModelId,
+    defaultCopywriterModelId,
+    serverDefaultScoutModelId,
+    serverDefaultCopywriterModelId,
+    isLoading,
+    loadError,
+  ]);
 
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return;
@@ -189,53 +287,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const aRec = a.recommended ? (a.recommendedRank ?? 999) : 10_000;
         const bRec = b.recommended ? (b.recommendedRank ?? 999) : 10_000;
         if (aRec !== bRec) return aRec - bRec;
-        const aEn = draftEnabledIds.has(a.id) ? 0 : 1;
-        const bEn = draftEnabledIds.has(b.id) ? 0 : 1;
-        if (aEn !== bEn) return aEn - bEn;
-        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+        return compareModelsAlphabetically(a, b);
       });
     } else if (sortBy === 'price-asc' || sortBy === 'price-desc') {
       list.sort((a, b) => {
         const pa = blendedPriceScore(a);
         const pb = blendedPriceScore(b);
         if (pa === null && pb === null) {
-          return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+          return compareModelsAlphabetically(a, b);
         }
         if (pa === null) return 1;
         if (pb === null) return -1;
         const diff = sortBy === 'price-asc' ? pa - pb : pb - pa;
         if (diff !== 0) return diff;
-        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+        return compareModelsAlphabetically(a, b);
       });
     } else {
-      list.sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })
-      );
+      list.sort(compareModelsAlphabetically);
     }
     return list;
-  }, [filteredModels, sortBy, draftEnabledIds]);
+  }, [filteredModels, sortBy]);
 
   useEffect(() => {
     setVisibleCount(INITIAL_VISIBLE_MODELS);
   }, [searchQuery, filterTab, providerFilter, sortBy]);
 
   const visibleModels = useMemo(
-    () => sortedModels.slice(0, visibleCount),
-    [sortedModels, visibleCount]
+    () => (groupByProvider ? sortedModels : sortedModels.slice(0, visibleCount)),
+    [groupByProvider, sortedModels, visibleCount]
   );
 
   const groupedSections = useMemo(() => {
     if (!groupByProvider) {
-      return [{ provider: 'Models', models: visibleModels }];
+      return [{ provider: 'Models', models: visibleModels, isRecommendations: false }];
     }
-    const sections: Array<{ provider: string; models: AiModelOption[] }> = [];
+    const sections: Array<{ provider: string; models: AiModelOption[]; isRecommendations: boolean }> = [];
     const byProvider = new Map<string, AiModelOption[]>();
     const recommendedModels: AiModelOption[] = [];
+    const includeRecommendations =
+      sortBy === 'recommended' && searchQuery.trim() === '' && providerFilter === 'all';
 
-    for (const m of visibleModels) {
-      if (sortBy === 'recommended' && m.recommended) {
+    for (const m of sortedModels) {
+      if (includeRecommendations && m.recommended) {
         recommendedModels.push(m);
-        continue;
       }
       const prov = m.provider?.trim() || 'Other';
       const arr = byProvider.get(prov) ?? [];
@@ -244,26 +338,74 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
 
     if (recommendedModels.length > 0) {
-      sections.push({ provider: 'Recommended', models: recommendedModels });
+      sections.push({
+        provider: APP_RECOMMENDATIONS_SECTION,
+        models: recommendedModels,
+        isRecommendations: true,
+      });
     }
     const sortedProviders = Array.from(byProvider.entries())
       .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }))
-      .map(([provider, groupModels]) => ({ provider, models: groupModels }));
+      .map(([provider, groupModels]) => ({
+        provider,
+        // Keep App Recommendations ranked, while each provider section stays alphabetical
+        // so -latest aliases appear alongside their model family instead of floating to the top.
+        models:
+          sortBy === 'recommended'
+            ? [...groupModels].sort(compareModelsAlphabetically)
+            : groupModels,
+        isRecommendations: false,
+      }));
     sections.push(...sortedProviders);
     return sections;
-  }, [groupByProvider, sortBy, visibleModels]);
+  }, [groupByProvider, sortBy, searchQuery, providerFilter, sortedModels, visibleModels]);
+
+  const enabledModels = useMemo(
+    () => models.filter((m) => draftEnabledIds.has(m.id)),
+    [models, draftEnabledIds]
+  );
+  const enabledScoutModels = useMemo(
+    () => enabledModels.filter(isScoutEligibleModel),
+    [enabledModels]
+  );
+  const enabledCopywriterModels = useMemo(
+    () => enabledModels.filter(isCopywriterEligibleModel),
+    [enabledModels]
+  );
+  const effectiveDraftScoutModelId = useMemo(
+    () => resolveEligibleDefault(draftScoutModelId, serverDefaultScoutModelId, enabledScoutModels),
+    [draftScoutModelId, serverDefaultScoutModelId, enabledScoutModels]
+  );
+  const effectiveDraftCopywriterModelId = useMemo(
+    () =>
+      resolveEligibleDefault(
+        draftCopywriterModelId,
+        serverDefaultCopywriterModelId,
+        enabledCopywriterModels
+      ),
+    [draftCopywriterModelId, serverDefaultCopywriterModelId, enabledCopywriterModels]
+  );
 
   const enabledSummary = useMemo(() => {
-    const enabled = models.filter((m) => draftEnabledIds.has(m.id));
-    const hasScout = enabled.some((m) => m.role === 'scout' || m.role === 'both');
-    const hasCopywriter = enabled.some((m) => m.role === 'copywriter' || m.role === 'both');
+    const hasScout = enabledScoutModels.length > 0;
+    const hasCopywriter = enabledCopywriterModels.length > 0;
     return {
-      count: enabled.length,
+      count: enabledModels.length,
       hasScout,
       hasCopywriter,
-      isValid: enabled.length > 0 && hasScout && hasCopywriter,
+      isValid: enabledModels.length > 0 && hasScout && hasCopywriter,
     };
-  }, [models, draftEnabledIds]);
+  }, [enabledModels.length, enabledScoutModels.length, enabledCopywriterModels.length]);
+
+  const forceExpandSections =
+    searchQuery.trim().length > 0 || providerFilter !== 'all' || filterTab === 'enabled';
+
+  const toggleSection = (provider: string, currentlyExpanded: boolean) => {
+    setManualSectionToggles((prev) => ({
+      ...prev,
+      [provider]: !currentlyExpanded,
+    }));
+  };
 
   const handleSortChange = (nextSort: ModelSortOption) => {
     setSortBy(nextSort);
@@ -278,15 +420,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (isLoading || isSaving) return;
     hasUserEditedRef.current = true;
     setSaveError(null);
-    setDraftEnabledIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(modelId)) {
-        next.delete(modelId);
-      } else {
-        next.add(modelId);
-      }
-      return next;
-    });
+    const next = new Set(draftEnabledIds);
+    if (next.has(modelId)) {
+      next.delete(modelId);
+    } else {
+      next.add(modelId);
+    }
+    const nextEnabledModels = models.filter((m) => next.has(m.id));
+    setDraftEnabledIds(next);
+    setDraftScoutModelId((prev) =>
+      resolveEligibleDefault(prev, serverDefaultScoutModelId, nextEnabledModels.filter(isScoutEligibleModel))
+    );
+    setDraftCopywriterModelId((prev) =>
+      resolveEligibleDefault(
+        prev,
+        serverDefaultCopywriterModelId,
+        nextEnabledModels.filter(isCopywriterEligibleModel)
+      )
+    );
   };
 
   const handleResetDefaults = () => {
@@ -297,7 +448,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       defaultEnabledModelIds && defaultEnabledModelIds.length > 0
         ? defaultEnabledModelIds
         : models.slice(0, 12).map((m) => m.id);
-    setDraftEnabledIds(new Set(fallbackIds));
+    const nextSet = new Set(fallbackIds);
+    const fallbackModels = models.filter((m) => nextSet.has(m.id));
+    const nextScout = resolveEligibleDefault(
+      serverDefaultScoutModelId,
+      undefined,
+      fallbackModels.filter(isScoutEligibleModel)
+    );
+    const nextCopywriter = resolveEligibleDefault(
+      serverDefaultCopywriterModelId,
+      undefined,
+      fallbackModels.filter(isCopywriterEligibleModel)
+    );
+    setDraftEnabledIds(nextSet);
+    setDraftScoutModelId(nextScout);
+    setDraftCopywriterModelId(nextCopywriter);
+    setSectionBaseline({
+      enabledIds: new Set(nextSet),
+      scoutModelId: nextScout,
+      copywriterModelId: nextCopywriter,
+    });
+    setManualSectionToggles({});
   };
 
   const handleSave = async () => {
@@ -308,7 +479,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const orderedIds = models
         .filter((m) => draftEnabledIds.has(m.id))
         .map((m) => m.id);
-      await onSave(orderedIds);
+      await onSave({
+        enabledModelIds: orderedIds,
+        scoutModelId: effectiveDraftScoutModelId,
+        copywriterModelId: effectiveDraftCopywriterModelId,
+      });
       onClose();
     } catch (err: unknown) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save settings');
@@ -342,7 +517,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div>
               <h2 className="text-base font-bold text-white leading-tight">Settings</h2>
               <p className="text-xs text-slate-400">
-                Choose which AI models appear in Route Scout and alert copywriting pickers.
+                Choose your default models and which models appear in Route Scout and alert copywriting pickers.
               </p>
             </div>
           </div>
@@ -357,6 +532,88 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Default Models Strip */}
+        {aiAvailable && models.length > 0 && (
+          <div className="px-5 py-3 bg-slate-900/95 border-b border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
+            <div className="space-y-1">
+              <label
+                htmlFor="settings-default-scout-model"
+                className="block text-[11px] font-semibold text-slate-300"
+              >
+                Default Route Scout Model
+              </label>
+              <select
+                id="settings-default-scout-model"
+                aria-label="Default Route Scout Model"
+                value={effectiveDraftScoutModelId}
+                onChange={(e) => {
+                  hasUserEditedRef.current = true;
+                  setSaveError(null);
+                  setDraftScoutModelId(e.target.value);
+                }}
+                disabled={isLoading || isSaving || Boolean(loadError) || enabledScoutModels.length === 0}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-cyan-300 focus:outline-none focus:border-sky-500 cursor-pointer disabled:opacity-50"
+              >
+                {enabledScoutModels.length === 0 ? (
+                  <option value="" className="bg-slate-900 text-slate-400">
+                    Enable at least one Scout model below
+                  </option>
+                ) : (
+                  groupModelsByProvider(enabledScoutModels).map((group) => (
+                    <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
+                      {group.models.map((m) => (
+                        <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
+                          {m.recommendedBadge ? `${m.name} — ${m.recommendedBadge}` : m.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="settings-default-copywriter-model"
+                className="block text-[11px] font-semibold text-slate-300"
+              >
+                Default Alerts &amp; Titles Model
+              </label>
+              <select
+                id="settings-default-copywriter-model"
+                aria-label="Default Alerts & Titles Model"
+                value={effectiveDraftCopywriterModelId}
+                onChange={(e) => {
+                  hasUserEditedRef.current = true;
+                  setSaveError(null);
+                  setDraftCopywriterModelId(e.target.value);
+                }}
+                disabled={isLoading || isSaving || Boolean(loadError) || enabledCopywriterModels.length === 0}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-amber-300 focus:outline-none focus:border-sky-500 cursor-pointer disabled:opacity-50"
+              >
+                {enabledCopywriterModels.length === 0 ? (
+                  <option value="" className="bg-slate-900 text-slate-400">
+                    Enable at least one Copywriter model below
+                  </option>
+                ) : (
+                  groupModelsByProvider(enabledCopywriterModels).map((group) => (
+                    <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
+                      {group.models.map((m) => (
+                        <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
+                          {m.recommendedBadge ? `${m.name} — ${m.recommendedBadge}` : m.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))
+                )}
+              </select>
+              <p className="text-[10px] text-slate-400">
+                Used by AI Alerts, Day Titles, and Stop Details by default
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Controls Bar */}
         <div className="px-5 py-3 bg-slate-900/70 border-b border-slate-800 space-y-2.5 shrink-0">
@@ -458,7 +715,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => setGroupByProvider(e.target.checked)}
                 className="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500"
               />
-              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
               <span>Group by provider</span>
             </label>
           </div>
@@ -481,102 +737,168 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               No models match the current search or filters.
             </div>
           ) : (
-            groupedSections.map((section) => (
-              <div key={section.provider} className="space-y-1.5">
-                {groupByProvider && (
-                  <div className="flex items-center justify-between px-1">
-                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                      {section.provider === 'Recommended' && (
-                        <Sparkles className="w-3 h-3 text-amber-400" />
-                      )}
-                      <span>{section.provider}</span>
-                    </h3>
-                    <span className="text-[11px] text-slate-500">{section.models.length}</span>
-                  </div>
-                )}
+            groupedSections.map((section) => {
+              const sectionEnabledCount = section.models.reduce(
+                (acc, m) => (draftEnabledIds.has(m.id) ? acc + 1 : acc),
+                0
+              );
+              const hasBaselineSelection = section.models.some(
+                (m) =>
+                  sectionBaseline.enabledIds.has(m.id) ||
+                  m.id === sectionBaseline.scoutModelId ||
+                  m.id === sectionBaseline.copywriterModelId
+              );
+              const isExpanded =
+                !groupByProvider ||
+                forceExpandSections ||
+                (manualSectionToggles[section.provider] ?? hasBaselineSelection);
 
-                <div className="space-y-1.5">
-                  {section.models.map((model) => {
-                    const checked = draftEnabledIds.has(model.id);
-                    const ctxLabel = formatContextLength(model.contextLength);
-                    const isScoutCapable = model.role === 'scout' || model.role === 'both';
+              return (
+                <section
+                  key={section.provider}
+                  aria-label={section.provider}
+                  className={`rounded-xl border overflow-hidden ${
+                    section.isRecommendations
+                      ? 'border-amber-500/25 bg-slate-900/70'
+                      : 'border-slate-800 bg-slate-900/60'
+                  }`}
+                >
+                  {groupByProvider && (
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleSection(section.provider, isExpanded)}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 bg-slate-800/70 hover:bg-slate-800/95 transition-colors cursor-pointer text-left ${
+                        isExpanded ? 'border-b border-slate-800' : ''
+                      }`}
+                    >
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5 min-w-0">
+                        {isExpanded ? (
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        )}
+                        {section.isRecommendations && (
+                          <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
+                        )}
+                        <span>{section.provider}</span>
+                        {section.isRecommendations && (
+                          <span className="text-[10px] font-normal normal-case tracking-normal text-slate-400 ml-1">
+                            Curated picks
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-2 text-[11px] text-slate-400 shrink-0">
+                        {sectionEnabledCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-[10px] font-medium text-sky-300 border border-sky-500/30">
+                            {sectionEnabledCount} enabled
+                          </span>
+                        )}
+                        <span className="text-slate-500 font-mono">{section.models.length}</span>
+                      </span>
+                    </button>
+                  )}
 
-                    return (
-                      <label
-                        key={model.id}
-                        className={`flex items-start gap-3 p-2.5 rounded-xl border transition-colors cursor-pointer ${
-                          checked
-                            ? 'bg-sky-950/35 border-sky-500/40 hover:border-sky-400/60'
-                            : 'bg-slate-800/45 border-slate-800 hover:border-slate-700'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          aria-label={`Enable ${model.name}`}
-                          checked={checked}
-                          onChange={() => toggleModel(model.id)}
-                          disabled={isLoading || isSaving}
-                          className="mt-0.5 rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500 cursor-pointer disabled:opacity-50"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                              <span className="text-xs font-semibold text-white">
-                                {model.name}
-                              </span>
-                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 border border-slate-700/70">
-                                {model.provider}
-                              </span>
-                              {model.recommendedBadge && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[10px] font-medium text-amber-300 border border-amber-500/30">
-                                  {model.recommendedBadge}
+                  {isExpanded && (
+                    <div className="divide-y divide-slate-800/80">
+                      {section.models.map((model) => {
+                        const checked = draftEnabledIds.has(model.id);
+                        const ctxLabel = formatContextLength(model.contextLength);
+                        const isScoutCapable = model.role === 'scout' || model.role === 'both';
+                        const isDefaultScout = model.id === effectiveDraftScoutModelId;
+                        const isDefaultCopywriter = model.id === effectiveDraftCopywriterModelId;
+                        const showProviderPill = !groupByProvider || section.isRecommendations;
+
+                        return (
+                          <label
+                            key={`${section.provider}:${model.id}`}
+                            className={`flex items-start gap-3 px-3.5 py-2.5 transition-colors cursor-pointer ${
+                              checked
+                                ? 'bg-sky-950/35 hover:bg-sky-950/50'
+                                : 'hover:bg-slate-800/45'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={`Enable ${model.name}`}
+                              checked={checked}
+                              onChange={() => toggleModel(model.id)}
+                              disabled={isLoading || isSaving}
+                              className="mt-0.5 rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500 cursor-pointer disabled:opacity-50"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                  <span className="text-xs font-semibold text-white">
+                                    {model.name}
+                                  </span>
+                                  {showProviderPill && (
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 border border-slate-700/70">
+                                      {model.provider}
+                                    </span>
+                                  )}
+                                  {model.recommendedBadge && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[10px] font-medium text-amber-300 border border-amber-500/30">
+                                      {model.recommendedBadge}
+                                    </span>
+                                  )}
+                                  {isDefaultScout && (
+                                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-[10px] font-medium text-cyan-300 border border-cyan-500/30">
+                                      Default Scout
+                                    </span>
+                                  )}
+                                  {isDefaultCopywriter && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[10px] font-medium text-amber-300 border border-amber-500/30">
+                                      Default Alerts
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2 text-[11px] shrink-0">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] ${
+                                      isScoutCapable
+                                        ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
+                                        : 'bg-slate-800 text-slate-400 border border-slate-700/60'
+                                    }`}
+                                  >
+                                    {isScoutCapable && <Wrench className="w-2.5 h-2.5" />}
+                                    {model.role === 'scout'
+                                      ? 'Scout only'
+                                      : isScoutCapable
+                                      ? 'Scout & Copywriter'
+                                      : 'Copywriter only'}
+                                  </span>
+                                  {ctxLabel && (
+                                    <span className="text-slate-400 font-mono text-[10px]">
+                                      {ctxLabel}
+                                    </span>
+                                  )}
+                                  <span className="font-mono text-emerald-300 text-[11px]">
+                                    {formatModelPriceSummary(model)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                                <span className="truncate">
+                                  {model.description || model.id}
                                 </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-2 text-[11px] shrink-0">
-                              <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] ${
-                                  isScoutCapable
-                                    ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
-                                    : 'bg-slate-800 text-slate-400 border border-slate-700/60'
-                                }`}
-                              >
-                                {isScoutCapable && <Wrench className="w-2.5 h-2.5" />}
-                                {model.role === 'scout'
-                                  ? 'Scout only'
-                                  : isScoutCapable
-                                  ? 'Scout & Copywriter'
-                                  : 'Copywriter only'}
-                              </span>
-                              {ctxLabel && (
-                                <span className="text-slate-400 font-mono text-[10px]">
-                                  {ctxLabel}
+                                <span className="font-mono text-[10px] text-slate-500 shrink-0 hidden sm:inline">
+                                  {model.id}
                                 </span>
-                              )}
-                              <span className="font-mono text-emerald-300 text-[11px]">
-                                {formatModelPriceSummary(model)}
-                              </span>
+                              </div>
                             </div>
-                          </div>
-
-                          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                            <span className="truncate">
-                              {model.description || model.id}
-                            </span>
-                            <span className="font-mono text-[10px] text-slate-500 shrink-0 hidden sm:inline">
-                              {model.id}
-                            </span>
-                          </div>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            ))
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })
           )}
-          {sortedModels.length > visibleCount && (
+          {!groupByProvider && sortedModels.length > visibleCount && (
             <div className="pt-2 pb-1 flex items-center justify-center gap-2">
               <button
                 type="button"

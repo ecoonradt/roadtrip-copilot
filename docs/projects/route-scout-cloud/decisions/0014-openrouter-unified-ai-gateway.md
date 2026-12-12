@@ -36,7 +36,7 @@ Chosen Option: **Option D (OpenRouter Gateway + AWS Serverless Hosting + Server-
 1. **Unified AI Gateway (`OpenRouterHarnessAdapter`):**
    * `route-builder/server/services/ai/aiRegistry.ts` registers `OpenRouterHarnessAdapter` (`id: 'openrouter'`, `name: 'OpenRouter'`) as the primary provider adapter using Node 24 native `fetch` against `https://openrouter.ai/api/v1/chat/completions` and `https://openrouter.ai/api/v1/models`.
    * Runtime authentication uses `OPENROUTER_API_KEY` locally or `/roadtrip-copilot/openrouter-api-key` (`SecureString`) from AWS SSM Parameter Store in production.
-   * Defaults target `google/gemini-4-hydrogen` (`OPENROUTER_SCOUT_MODEL_ID`) for Route Scout and `anthropic/claude-haiku-5.5` (`OPENROUTER_COPYWRITER_MODEL_ID`) for alert copywriting, alongside a curated 11-model default enabled set across frontier and value tiers.
+   * Defaults target `~google/gemini-hydrogen-latest` (`OPENROUTER_SCOUT_MODEL_ID`) for Route Scout and `~anthropic/claude-haiku-latest` (`OPENROUTER_COPYWRITER_MODEL_ID`) for alert copywriting, alongside a curated 9-model default enabled set across frontier and value tiers.
 2. **Exact Per-Call Cost Metering:**
    * OpenRouter returns `usage.cost` (raw USD) directly in completion responses and final SSE stream chunks (`stream_options: { include_usage: true }`).
    * `OpenRouterHarnessAdapter` converts that exact USD value to integer nanodollars and emits `AiUsageEvent` via `GenerateOptions.onUsage`, matching OpenRouter's Activity ledger 1:1 (OpenRouter's 5.5% credit top-up fee is accounted for in future wallet recovery calibration, not inflated per-token).

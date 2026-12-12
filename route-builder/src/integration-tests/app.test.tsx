@@ -1005,7 +1005,7 @@ describe('AI model settings & selection lifecycle', () => {
     expect(localStorage.getItem('copilot_scout_model_id')).toBe('openai/gpt-6.2-sol');
   });
 
-  it('ignores stale GET /api/settings responses after newer PUT saves and clears state on logout', async () => {
+  it('keeps Route Scout overrides session-local without mutating saved defaults or clobbering across stale GET /api/settings, and clears on logout', async () => {
     const getSettingsGate = createDeferred<UserSettings>();
     api.fetchAuthStatus.mockResolvedValue({
       authEnabled: true,
@@ -1029,13 +1029,14 @@ describe('AI model settings & selection lifecycle', () => {
 
     const app = await mountApp();
 
-    // User immediately selects openai/gpt-6.2-sol via Scout picker before initial GET settles
+    // User switches Route Scout dropdown to openai/gpt-6.2-sol -> session override only, no PUT /api/settings
     await act(async () => {
       scoutDrawerProps(app).onSelectModel?.('openai/gpt-6.2-sol');
     });
     expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
+    expect(api.saveUserSettings).not.toHaveBeenCalled();
 
-    // Now stale initial GET resolves with an older scoutModelId -> must NOT clobber newer selection
+    // Now stale initial GET resolves with an older scoutModelId -> must NOT clobber newer session override
     await act(async () => {
       getSettingsGate.resolve({
         schemaVersion: 1,
@@ -1108,10 +1109,14 @@ describe('AI model settings & selection lifecycle', () => {
 
     // Disable x-ai/grok-4.7 via SettingsModal save -> switches back to remaining eligible model
     await act(async () => {
-      await app.root.findByType(SettingsModal).props.onSave([
-        'google/gemini-4-hydrogen',
-        'anthropic/claude-haiku-5.5',
-      ]);
+      await app.root.findByType(SettingsModal).props.onSave({
+        enabledModelIds: [
+          'google/gemini-4-hydrogen',
+          'anthropic/claude-haiku-5.5',
+        ],
+        scoutModelId: 'x-ai/grok-4.7',
+        copywriterModelId: 'anthropic/claude-haiku-5.5',
+      });
     });
     expect(scoutDrawerProps(app).selectedModelId).toBe('google/gemini-4-hydrogen');
     expect(scoutDrawerProps(app).aiModels?.map((m) => m.id)).toEqual([
@@ -1162,7 +1167,7 @@ describe('AI model settings & selection lifecycle', () => {
     ]);
   });
 
-  it('surfaces picker persistence failure and prevents later copywriter save from reverting scout selection', async () => {
+  it('persists new Scout and Copywriter defaults from SettingsModal and propagates them to Sidebar, DayTabBar, and Scout', async () => {
     api.fetchUserSettings.mockResolvedValue({
       schemaVersion: 1,
       updatedAt: '2026-12-10T00:00:00.000Z',
@@ -1191,44 +1196,46 @@ describe('AI model settings & selection lifecycle', () => {
 
     const app = await mountApp();
     expect(scoutDrawerProps(app).selectedModelId).toBe('google/gemini-4-hydrogen');
+    expect(sidebar(app).selectedModelId).toBe('anthropic/claude-haiku-5.5');
+    expect(tabs(app).selectedCopywriterModelName).toBe('Claude Haiku 5.5');
 
-    // User switches Scout to gpt-6.2-sol, but PUT fails
-    api.saveUserSettings.mockRejectedValueOnce(new Error('Settings save failed (503)'));
+    // Ephemeral Scout override does not call PUT /api/settings or overwrite localStorage
     await act(async () => {
       scoutDrawerProps(app).onSelectModel?.('openai/gpt-6.2-sol');
     });
-
-    const banner = app.root.findByProps({ role: 'status' });
-    expect(textOf(banner)).toContain('Could not sync Route Scout model');
     expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
-    expect(localStorage.getItem('copilot_scout_model_id')).toBe('openai/gpt-6.2-sol');
+    expect(api.saveUserSettings).not.toHaveBeenCalled();
+    expect(localStorage.getItem('copilot_scout_model_id')).toBe('google/gemini-4-hydrogen');
 
-    // Later Copywriter change succeeds returning server's stale scoutModelId ('google/gemini-4-hydrogen')
-    api.saveUserSettings.mockResolvedValueOnce({
-      schemaVersion: 1,
-      updatedAt: '2026-12-11T00:00:00.000Z',
+    // Saving new defaults in SettingsModal persists via PUT /api/settings and clears ephemeral override
+    await act(async () => {
+      await app.root.findByType(SettingsModal).props.onSave({
+        enabledModelIds: [
+          'google/gemini-4-hydrogen',
+          'anthropic/claude-haiku-5.5',
+          'openai/gpt-6.2-sol',
+          'anthropic/claude-sonnet-5.5',
+        ],
+        scoutModelId: 'anthropic/claude-sonnet-5.5',
+        copywriterModelId: 'openai/gpt-6.2-sol',
+      });
+    });
+
+    expect(api.saveUserSettings).toHaveBeenCalledWith({
       enabledModelIds: [
         'google/gemini-4-hydrogen',
         'anthropic/claude-haiku-5.5',
         'openai/gpt-6.2-sol',
         'anthropic/claude-sonnet-5.5',
       ],
-      scoutModelId: 'google/gemini-4-hydrogen',
-      copywriterModelId: 'anthropic/claude-sonnet-5.5',
+      scoutModelId: 'anthropic/claude-sonnet-5.5',
+      copywriterModelId: 'openai/gpt-6.2-sol',
     });
-
-    await act(async () => {
-      sidebar(app);
-      // Trigger copywriter selection via TimelineSidebar prop
-      (
-        app.root.findByType('test-sidebar' as unknown as React.ComponentType<Record<string, unknown>>)
-          .props as { onSelectModel?: (id: string) => void }
-      ).onSelectModel?.('anthropic/claude-sonnet-5.5');
-    });
-
-    // Scout selection MUST NOT revert to server's stale google/gemini-4-hydrogen
-    expect(scoutDrawerProps(app).selectedModelId).toBe('openai/gpt-6.2-sol');
-    expect(localStorage.getItem('copilot_scout_model_id')).toBe('openai/gpt-6.2-sol');
+    expect(scoutDrawerProps(app).selectedModelId).toBe('anthropic/claude-sonnet-5.5');
+    expect(sidebar(app).selectedModelId).toBe('openai/gpt-6.2-sol');
+    expect(tabs(app).selectedCopywriterModelName).toBe('GPT-6.2 Sol');
+    expect(localStorage.getItem('copilot_scout_model_id')).toBe('anthropic/claude-sonnet-5.5');
+    expect(localStorage.getItem('copilot_copywriter_model_id')).toBe('openai/gpt-6.2-sol');
   });
 
   it('inserts Scout waypoints according to insertAfterWaypointId and falls back before a non-destination final stop', async () => {

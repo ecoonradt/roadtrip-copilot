@@ -5,6 +5,9 @@
 * **Deciders:** Eric, Antigravity
 * **Related Work Package:** N/A (Foundational Blueprint)
 
+> [!NOTE]
+> **Superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md):** Amazon Bedrock was retired in favor of `OpenRouterHarnessAdapter` because `us-east-2` Bedrock gated frontier models behind sales approvals, lacked Google Gemini, and required maintaining an AWS Price List normalizer and weekly pricing-refresh Lambda. This document is preserved for historical context.
+
 ---
 
 ## 1. Context & Problem Statement
@@ -40,7 +43,7 @@ Fastify implements `AwsBedrockHarnessAdapter` implementing `AiHarnessAdapter` vi
 * Bedrock Converse streaming payload formats must be strictly adhered to by Fastify tool dispatchers.
 
 ## 5. Implementation Notes & Code Touchpoints
-* Blueprint: [route_scout_cloud_architecture.md](../route_scout_cloud_architecture.md#3-the-single-bill-ai-solution-amazon-bedrock--configurable-model-selection)
+* Blueprint: [route_scout_cloud_architecture.md](../route_scout_cloud_architecture.md) (historical Bedrock specification superseded by [ADR-0014](0014-openrouter-unified-ai-gateway.md))
 * Adapter & tool services to build: `route-builder/server/services/ai/bedrock/bedrockService.ts`, `route-builder/server/services/scout/scoutTools.ts`
 * Existing files to extend:
   * `route-builder/server/services/ai/aiService.ts` & `route-builder/server/types/ai.ts`: `AiHarnessAdapter` is the provider contract (see §6); `AiEngineId` is a string provider id resolved through the adapter registry, with runtime model selection via `GET /api/ai/status` and the optional `generateStreamWithTools()` hook.

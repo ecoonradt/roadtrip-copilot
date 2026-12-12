@@ -16,8 +16,8 @@ import type { ScoutTripContext } from '../types/scout.js';
 const MOCK_OPENROUTER_CATALOG = {
   data: [
     {
-      id: 'google/gemini-4-hydrogen',
-      name: 'Google: Gemini 4 Hydrogen',
+      id: '~google/gemini-hydrogen-latest',
+      name: 'Google: Gemini Hydrogen Latest',
       description: 'Default Route Scout model',
       context_length: 1_048_576,
       architecture: { output_modalities: ['text'] },
@@ -25,8 +25,8 @@ const MOCK_OPENROUTER_CATALOG = {
       supported_parameters: ['tools', 'response_format'],
     },
     {
-      id: 'anthropic/claude-haiku-5.5',
-      name: 'Anthropic: Claude Haiku 5.5',
+      id: '~anthropic/claude-haiku-latest',
+      name: 'Anthropic: Claude Haiku Latest',
       description: 'Default copywriter model',
       context_length: 200_000,
       architecture: { output_modalities: ['text'] },

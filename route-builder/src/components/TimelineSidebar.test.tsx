@@ -209,4 +209,52 @@ describe('TimelineSidebar estimated arrival time (ETA) display', () => {
 
     expect(component.root.findAllByProps({ role: 'alert' })).toHaveLength(0);
   });
+
+  it('displays the active default copywriter model in the AI Alerts tooltip and passes it to batch generation', async () => {
+    generateBatchMock.mockResolvedValueOnce({ alerts: {} });
+    const cascadeResult = calculateTimelineCascade({
+      baseDate: '2026-10-09',
+      departureTime: '09:00:00',
+      waypoints,
+    });
+
+    let component!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      component = renderer.create(
+        <TimelineSidebar
+          waypoints={waypoints}
+          cascadeResult={cascadeResult}
+          isLoadingRoute={false}
+          onDeleteWaypoint={vi.fn()}
+          onUpdateWaypoint={vi.fn()}
+          onBatchUpdateWaypoints={vi.fn()}
+          onMoveWaypoint={vi.fn()}
+          onClearAll={vi.fn()}
+          onSelectLocation={vi.fn()}
+          aiAvailable={true}
+          aiModels={TEST_MOCK_MODELS}
+          selectedModelId="anthropic/claude-haiku-5.5"
+        />
+      );
+    });
+
+    const textOf = (node: renderer.ReactTestInstance): string =>
+      node.children
+        .map((c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : textOf(c)))
+        .join('');
+
+    const aiAlertsBtn = component.root.find(
+      (n) => n.type === 'button' && textOf(n).includes('AI Alerts')
+    );
+    expect(aiAlertsBtn.props.title).toBe(
+      'Generate Co-Pilot audio alerts for all stops using Claude Haiku 5.5'
+    );
+
+    await renderer.act(async () => {
+      await aiAlertsBtn.props.onClick();
+    });
+    expect(generateBatchMock).toHaveBeenCalledWith(expect.any(Array), {
+      modelId: 'anthropic/claude-haiku-5.5',
+    });
+  });
 });

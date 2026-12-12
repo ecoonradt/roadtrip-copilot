@@ -12,6 +12,7 @@ interface DayTabBarProps {
   onDeleteDay?: (index: number) => void;
   onRenameDay?: (index: number, title: string) => void;
   onSuggestDayTitle?: (index: number) => Promise<void>;
+  selectedCopywriterModelName?: string;
   aiAvailable?: boolean;
 }
 
@@ -23,6 +24,7 @@ export const DayTabBar: React.FC<DayTabBarProps> = ({
   onDeleteDay,
   onRenameDay,
   onSuggestDayTitle,
+  selectedCopywriterModelName,
   aiAvailable = true,
 }) => {
   const [isSuggesting, setIsSuggesting] = useState(false);
@@ -146,6 +148,8 @@ export const DayTabBar: React.FC<DayTabBarProps> = ({
                   ? AI_UNAVAILABLE_LABEL
                   : suggestError
                     ? 'Could not suggest a name. Click to retry.'
+                    : selectedCopywriterModelName
+                    ? `Suggest a day name from this day's stops using ${selectedCopywriterModelName}`
                     : 'Suggest a day name from this day\'s stops'
               }
               className={`p-1 rounded transition-colors shrink-0 ${

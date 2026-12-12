@@ -4,7 +4,11 @@ import type { ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditWaypointModal } from './EditWaypointModal';
 import type { Waypoint } from '../types/routing';
-import type { AiModelOption } from '../types/ai';
+import { generateCopilotAlert } from '../services/api';
+
+vi.mock('../services/api', () => ({
+  generateCopilotAlert: vi.fn(),
+}));
 import { TEST_MOCK_MODELS, setupBrowserTestGlobals } from '../test-helpers/aiFixtures';
 
 vi.mock('react-dom', async () => {
@@ -122,5 +126,77 @@ describe('EditWaypointModal copywriter model selector', () => {
 
         const generateBtn = modal.root.findByProps({ title: 'Select an AI model to generate alert' });
         expect(generateBtn.props.disabled).toBe(true);
+      });
+
+      it('scopes model dropdown changes to the open stop edit and resets when switching stops or updating the default', async () => {
+        const mockedGenerate = vi.mocked(generateCopilotAlert);
+        const alertPayload = {
+          title: 'Bell Rock Ahead',
+          message: 'Scenic red rock overlook.',
+          speech: 'Approaching Bell Rock scenic pull-off ahead.',
+          recommended_trigger_radius_miles: 2.0,
+        };
+        mockedGenerate.mockResolvedValue({
+          ...alertPayload,
+          alert: alertPayload,
+          engine: 'openrouter',
+        });
+
+        let modal!: ReactTestRenderer;
+        act(() => {
+          modal = create(
+            <EditWaypointModal
+              isOpen={true}
+              initialTab="alert"
+              onClose={vi.fn()}
+              onSave={vi.fn()}
+              waypoint={sampleWaypointWithDetails}
+              aiModels={TEST_MOCK_MODELS}
+              selectedModelId="anthropic/claude-haiku-5.5"
+            />
+          );
+        });
+        mounted.push(modal);
+
+        // Override locally without an onSelectModel handler
+        const select = modal.root.findByProps({ 'aria-label': 'Copywriter AI Model' });
+        act(() => {
+          select.props.onChange({ target: { value: 'openai/gpt-6-luna' } });
+        });
+        expect(modal.root.findByProps({ 'aria-label': 'Copywriter AI Model' }).props.value).toBe(
+          'openai/gpt-6-luna'
+        );
+        expect(modal.root.findByProps({ 'aria-label': 'Copywriter AI Model' }).props.title).toContain(
+          'Stop override (default: Claude Haiku 5.5)'
+        );
+
+        const regenBtn = modal.root.find(
+          (n) => n.type === 'button' && n.children.some((c) => typeof c !== 'string' && c.type === 'span' && c.children.includes('Regenerate with AI'))
+        );
+        await act(async () => {
+          await regenBtn.props.onClick();
+        });
+        expect(mockedGenerate).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'wp_sedona_bell_rock' }),
+          { modelId: 'openai/gpt-6-luna' }
+        );
+
+        // Switching to another waypoint resets the local override back to the saved default
+        act(() => {
+          modal.update(
+            <EditWaypointModal
+              isOpen={true}
+              initialTab="alert"
+              onClose={vi.fn()}
+              onSave={vi.fn()}
+              waypoint={{ ...sampleWaypointWithDetails, id: 'wp_other_stop', name: 'Other Stop' }}
+              aiModels={TEST_MOCK_MODELS}
+              selectedModelId="anthropic/claude-haiku-5.5"
+            />
+          );
+        });
+        expect(modal.root.findByProps({ 'aria-label': 'Copywriter AI Model' }).props.value).toBe(
+          'anthropic/claude-haiku-5.5'
+        );
       });
 });

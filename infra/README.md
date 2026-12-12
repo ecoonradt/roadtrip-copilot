@@ -8,7 +8,7 @@ This directory contains the AWS Cloud Development Kit (CDK) infrastructure as co
 * **App Data Persistence:** Amazon S3 bucket (`AppDataBucket`) holding user itineraries with encryption and non-public access controls.
 * **Backend API & Web Studio:** Bundled Node.js 24 / Fastify server (`NodejsFunction`) with the official AWS Lambda Web Adapter layer (`LambdaAdapterLayerX86`) for streaming HTTP responses without Docker/ECR builds.
 * **Security & Auth:** SSM Parameter Store integration (`/roadtrip-copilot/*`) with KMS decryption, and origin verification header (`x-copilot-origin-verify`) between CloudFront and Lambda.
-* **AI Engine:** OpenRouter unified gateway configured via SSM SecureString `/roadtrip-copilot/openrouter-api-key` (`google/gemini-4-hydrogen` default for Route Scout and `anthropic/claude-haiku-5.5` default for Copywriter).
+* **AI Engine:** OpenRouter unified gateway configured via SSM SecureString `/roadtrip-copilot/openrouter-api-key` (`~google/gemini-hydrogen-latest` default for Route Scout and `~anthropic/claude-haiku-latest` default for Copywriter).
 
 ---
 

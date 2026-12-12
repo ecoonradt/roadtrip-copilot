@@ -17,7 +17,7 @@ Planning is partitioned into three tiers of increasing granularity and freshness
 
 ```mermaid
 flowchart TD
-    Tier1["Tier 1: Architectural North Star\n(docs/projects/route-scout-cloud/route_scout_cloud_architecture.md)\n• Conceptual architecture, AWS Bedrock, S3 persistence, dual auth\n• Stable reference specification"]
+    Tier1["Tier 1: Architectural North Star\n(docs/projects/route-scout-cloud/route_scout_cloud_architecture.md)\n• Conceptual architecture, OpenRouter AI, S3 persistence, dual auth\n• Stable reference specification"]
     
     Tier2["Tier 2: The Phase Roadmap\n(docs/projects/route-scout-cloud/plan/ROADMAP.md)\n• Phase milestones & dependency order\n• Strict Definition of Done (DoD) per milestone\n• Zero premature micro-tasks"]
     
@@ -34,7 +34,7 @@ flowchart TD
 
 ### Tier 1: The Architectural North Star
 * **Location:** [`route_scout_cloud_architecture.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/route_scout_cloud_architecture.md)
-* **Role:** The comprehensive system specification, data flows, AWS Bedrock ConverseStream design, S3 persistence, and dual-mode auth topology.
+* **Role:** The comprehensive system specification, data flows, OpenRouter streaming tool-calling design, S3 persistence, and dual-mode auth topology.
 * **Update Frequency:** Rarely modified. Represents the long-term vision.
 
 ### Tier 2: The Phase Roadmap
@@ -93,7 +93,7 @@ Before presenting any slice or PR for review, inspect the complete `git diff` ag
 1. **End-to-End Wiring & Entrypoints:** New props, env vars, SSM parameters, alarms, routes, and adapters are wired in `infra/bin/infra.ts`, `scripts/deploy_cloud.sh`, `.github/workflows/`, `server/app.ts`, and `aiRegistry.ts`—never tested only via mocked unit-test props.
 2. **Mock Blind Spots & Safe Defaults:** Test helper options never silently disable production safeguards (pricing, auth, validation) in default composition roots.
 3. **Region, Runtime & Bundle Hygiene:** Zero hardcoded `'us-east-1'` fallbacks in regional AWS SDK clients (`new Client(region ? { region } : {})`); CDK Lambda functions use current, non-deprecated runtimes (zero deprecation warnings); CDK `NodejsFunction` bundles stay CJS-safe (no `import.meta.url`) and lightweight; `package-lock.json` stays in sync.
-4. **Zero Silent Fallbacks or Mock Degradation (`AGENTS.md` Rule 12):** Catch blocks never swallow upstream errors (Bedrock, OSRM, Google Places, Brave Search, S3, OIDC) to return mock responses, estimated timings, or `$0` metered records. Invalid inputs fail with `400`; upstream/config failures bubble loudly (`502`/`503`).
+4. **Zero Silent Fallbacks or Mock Degradation (`AGENTS.md` Rule 12):** Catch blocks never swallow upstream errors (OpenRouter, OSRM, Google Places, Brave Search, S3, OIDC) to return mock responses, estimated timings, or `$0` metered records. Invalid inputs fail with `400`; upstream/config failures bubble loudly (`502`/`503`).
 5. **Async Races, Stream/Timer Leaks & Error Isolation:** React async handlers guard post-`await` state with `signal.aborted` or monotonic revision counters; SSE routes clear `setInterval`/timeouts in both `finally` and `reply.raw.on('close')`; tool loops have hard iteration caps (`MAX_TOOL_ITERATIONS`); non-critical callbacks (e.g., `onUsage`) are error-isolated and non-blocking.
 6. **Prompt & Output Hygiene:** `buildScoutDomainPrompt` stays strictly domain-focused; internal reasoning (`reasoningContent`, `<think>...</think>`, `<thinking>...</thinking>`) and SSE heartbeat comments (`: ping`, `: keep-alive`) never leak into user-visible text or JSON extraction.
 7. **UI Geometry & Browser Fixture Compatibility:** No unmocked mount-time `/api/*` fetches that break `route-builder/e2e/appHeader.browser.ts`; single-row `56px` header holds across `1024px–1920px`; zero internal debug text in UI.

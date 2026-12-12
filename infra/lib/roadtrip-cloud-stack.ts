@@ -36,8 +36,8 @@ export interface RoadtripCopilotCloudStackProps extends cdk.StackProps {
   openRouterCopywriterModelId?: string;
 }
 
-export const DEFAULT_OPENROUTER_SCOUT_MODEL_ID = 'google/gemini-4-hydrogen';
-export const DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID = 'anthropic/claude-haiku-5.5';
+export const DEFAULT_OPENROUTER_SCOUT_MODEL_ID = '~google/gemini-hydrogen-latest';
+export const DEFAULT_OPENROUTER_COPYWRITER_MODEL_ID = '~anthropic/claude-haiku-latest';
 export const LAMBDA_WEB_ADAPTER_LAYER_VERSION = 30;
 
 export class RoadtripCopilotCloudStack extends cdk.Stack {

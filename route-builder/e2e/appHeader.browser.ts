@@ -670,11 +670,16 @@ test.describe('Settings modal model curation', () => {
     await expect(modal).toBeVisible();
     await assertViewportBounded(modal);
 
+    await expect(modal.getByRole('button', { name: /App Recommendations/i })).toHaveAttribute('aria-expanded', 'true');
+    await expect(modal.getByRole('button', { name: /DeepSeek/i })).toHaveAttribute('aria-expanded', 'false');
+
     await modal.getByLabel('Search models').fill('DeepSeek');
     const deepSeekCheckbox = modal.getByLabel('Enable DeepSeek V4.1 Flash');
     await expect(deepSeekCheckbox).not.toBeChecked();
     await deepSeekCheckbox.check();
     await expect(deepSeekCheckbox).toBeChecked();
+
+    await modal.getByLabel('Default Alerts & Titles Model').selectOption('deepseek/deepseek-v4.1-flash');
 
     await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(modal).toHaveCount(0);
@@ -685,8 +690,16 @@ test.describe('Settings modal model curation', () => {
         'anthropic/claude-haiku-5.5',
         'deepseek/deepseek-v4.1-flash',
       ],
+      scoutModelId: 'google/gemini-4-hydrogen',
+      copywriterModelId: 'deepseek/deepseek-v4.1-flash',
     });
     await assertHeaderGeometry(page, 'after saving settings');
+
+    // Confirm the AI Alerts button tooltip reflects the saved default Copywriter model
+    await expect(page.getByRole('button', { name: 'AI Alerts', exact: true })).toHaveAttribute(
+      'title',
+      /DeepSeek V4\.1 Flash/
+    );
 
     // Open Route Scout drawer and confirm the newly enabled model appears in its picker
     await page.getByRole('button', { name: 'Route Scout', exact: true }).click();
