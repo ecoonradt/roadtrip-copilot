@@ -499,8 +499,11 @@ describe('End-to-End Spend Tracking Integration (AI, Route Scout, Tools & Aborts
     }
   });
 
-  it('records cloud-mode SSE CloudFront egress bytes and Lambda/CF request costs on real streaming responses', async () => {
+  it('records cloud-mode SSE CloudFront egress bytes and Lambda/CF request costs, and clears keep-alive timer in finally while socket stays open', async () => {
     process.env.S3_STORAGE_BUCKET = 'cloud-sse-bucket';
+
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
 
     const store = new Map<string, { body: string; etag: string }>();
     const s3Send = vi.fn().mockImplementation(async (cmd: unknown) => {
@@ -540,29 +543,77 @@ describe('End-to-End Spend Tracking Integration (AI, Route Scout, Tools & Aborts
       s3Client: { send: s3Send } as unknown as S3Client,
     });
 
-    const app = createApp({ logger: false, aiService, scoutService, spendLedgerService });
-    await withTrackedHttpServer(app, async ({ baseUrl }) => {
-      const sseRes = await fetch(`${baseUrl}/api/ai/scout/chat/stream`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Connection: 'close' },
-        body: JSON.stringify({
-          scope: { type: 'day', dayNumber: 1 },
-          messages: [{ role: 'user', content: 'Say hello' }],
-          tripContext: sampleTripContext,
-        }),
-      });
-      expect(sseRes.status).toBe(200);
-      const sseBody = await sseRes.text();
-      const expectedBytes = Buffer.byteLength(sseBody, 'utf-8');
-      expect(expectedBytes).toBeGreaterThan(0);
-
-      const ledger = await spendLedgerService.getLedger('local-dev@localhost');
-      expect(ledger.totals.turns).toBe(1);
-      expect(ledger.recentTurns[0]?.infra.lambdaRequests).toBe(1);
-      expect(ledger.recentTurns[0]?.infra.cloudFrontRequests).toBe(1);
-      expect(ledger.recentTurns[0]?.infra.cloudFrontEgressBytes).toBe(expectedBytes);
-      expect(ledger.recentTurns[0]?.infra.costNanos).toBeGreaterThanOrEqual(1_200);
+    const app = createApp({
+      logger: false,
+      aiService,
+      scoutService,
+      spendLedgerService,
+      keepAliveIntervalMs: 60_123,
     });
+    const agent = new http.Agent({ keepAlive: true });
+    try {
+      await withTrackedHttpServer(app, async ({ port }) => {
+        const { status, body: sseBody } = await new Promise<{ status: number; body: string }>(
+          (resolve, reject) => {
+            const req = http.request(
+              {
+                host: '127.0.0.1',
+                port,
+                path: '/api/ai/scout/chat/stream',
+                method: 'POST',
+                agent,
+                headers: {
+                  'Content-Type': 'application/json',
+                  Connection: 'keep-alive',
+                },
+              },
+              (res) => {
+                let text = '';
+                res.setEncoding('utf-8');
+                res.on('data', (chunk: string) => {
+                  text += chunk;
+                });
+                res.on('end', () => {
+                  resolve({ status: res.statusCode ?? 0, body: text });
+                });
+                res.on('error', reject);
+              }
+            );
+            req.on('error', reject);
+            req.end(
+              JSON.stringify({
+                scope: { type: 'day', dayNumber: 1 },
+                messages: [{ role: 'user', content: 'Say hello' }],
+                tripContext: sampleTripContext,
+              })
+            );
+          }
+        );
+
+        expect(status).toBe(200);
+        const expectedBytes = Buffer.byteLength(sseBody, 'utf-8');
+        expect(expectedBytes).toBeGreaterThan(0);
+
+        // Pin finally-side clearKeepAlive() while the keep-alive socket is still open in agent.freeSockets
+        const keepAliveCallIndex = setIntervalSpy.mock.calls.findIndex(
+          ([, delay]) => delay === 60_123
+        );
+        expect(keepAliveCallIndex).toBeGreaterThanOrEqual(0);
+        const keepAliveTimerId = setIntervalSpy.mock.results[keepAliveCallIndex]?.value;
+        expect(keepAliveTimerId).toBeDefined();
+        expect(clearIntervalSpy).toHaveBeenCalledWith(keepAliveTimerId);
+        expect(Object.keys(agent.freeSockets).length).toBeGreaterThan(0);
+
+        const ledger = await spendLedgerService.getLedger('local-dev@localhost');
+        expect(ledger.totals.turns).toBe(1);
+        expect(ledger.recentTurns[0]?.infra.lambdaRequests).toBe(1);
+        expect(ledger.recentTurns[0]?.infra.cloudFrontRequests).toBe(1);
+        expect(ledger.recentTurns[0]?.infra.cloudFrontEgressBytes).toBe(expectedBytes);
+        expect(ledger.recentTurns[0]?.infra.costNanos).toBeGreaterThanOrEqual(1_200);
+      });
+    } finally {
+      agent.destroy();
+    }
   });
 
   it('records exact status for SSE mid-stream errors, pre-stream SSE disconnects, and non-stream Scout aborts', async () => {

@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises';
+import http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import crypto from 'node:crypto';
@@ -712,6 +713,208 @@ describe('End-to-End Spend Tracking (Cloud S3, Auth Gating, Isolation & Real HTT
       expect(bobLedger.totals.turns).toBe(1);
       expect(bobLedger.totals.s3PutOrListOps).toBe(1);
       expect(bobLedger.recentTurns[0]?.status).toBe('success');
+    });
+  });
+
+  it('records 4xx turns (400 validation and 412 conditional POST/DELETE) once with exact S3 ops and contract status "success"', async () => {
+    process.env.S3_STORAGE_BUCKET = 'conflict-4xx-bucket';
+
+    const store = new Map<string, { body: string; etag: string }>([
+      [
+        'users/local-dev@localhost/itineraries/trip.json',
+        {
+          body: JSON.stringify({ trip_name: 'Existing Trip', checkpoints: [] }),
+          etag: '"etag-current"',
+        },
+      ],
+    ]);
+
+    const s3Send = vi.fn().mockImplementation(async (cmd: unknown) => {
+      if (cmd instanceof GetObjectCommand) {
+        const entry = store.get(cmd.input.Key ?? '');
+        if (!entry) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+        return { Body: { transformToString: async () => entry.body }, ETag: entry.etag };
+      }
+      if (cmd instanceof HeadObjectCommand) {
+        const entry = store.get(cmd.input.Key ?? '');
+        if (!entry) throw Object.assign(new Error('NotFound'), { name: 'NotFound' });
+        return { ETag: entry.etag };
+      }
+      if (cmd instanceof PutObjectCommand) {
+        const key = cmd.input.Key ?? '';
+        const existing = store.get(key);
+        if (cmd.input.IfMatch && existing && existing.etag !== cmd.input.IfMatch) {
+          throw Object.assign(new Error('PreconditionFailed'), {
+            name: 'PreconditionFailed',
+            $metadata: { httpStatusCode: 412 },
+          });
+        }
+        const body = String(cmd.input.Body);
+        const etag = `"${crypto.createHash('md5').update(body).digest('hex').slice(0, 8)}"`;
+        store.set(key, { body, etag });
+        return { ETag: etag };
+      }
+      throw new Error('Unexpected S3 command');
+    });
+
+    const s3Client = { send: s3Send } as unknown as S3Client;
+    const storageService = new ItineraryStorageService({
+      s3Bucket: 'conflict-4xx-bucket',
+      s3Client,
+    });
+    const spendLedgerService = new SpendLedgerService({
+      s3Bucket: 'conflict-4xx-bucket',
+      s3Client,
+    });
+    const app = createApp({ logger: false, storageService, spendLedgerService });
+
+    const badAiRes = await app.inject({
+      method: 'POST',
+      url: '/api/copilot/generate',
+      payload: {},
+    });
+    expect(badAiRes.statusCode).toBe(400);
+
+    let ledger = await spendLedgerService.getLedger('local-dev@localhost');
+    expect(ledger.totals.turns).toBe(1);
+    expect(ledger.recentTurns[0]).toMatchObject({
+      operation: 'copilot_alert',
+      status: 'success',
+      aiCalls: 0,
+      infra: {
+        lambdaRequests: 1,
+        cloudFrontRequests: 1,
+        s3GetOrHeadOps: 0,
+        s3PutOrListOps: 0,
+        s3DeleteOps: 0,
+      },
+    });
+
+    const stalePostRes = await app.inject({
+      method: 'POST',
+      url: '/api/itineraries/trip.json',
+      headers: { 'if-match': '"etag-stale"' },
+      payload: { content: { trip_name: 'Updated', checkpoints: [] } },
+    });
+    expect(stalePostRes.statusCode).toBe(412);
+
+    ledger = await spendLedgerService.getLedger('local-dev@localhost');
+    expect(ledger.totals.turns).toBe(2);
+    expect(ledger.recentTurns[0]).toMatchObject({
+      operation: 'itinerary_storage',
+      status: 'success',
+      infra: {
+        lambdaRequests: 1,
+        cloudFrontRequests: 1,
+        s3GetOrHeadOps: 0,
+        s3PutOrListOps: 1,
+        s3DeleteOps: 0,
+      },
+    });
+
+    const staleDeleteRes = await app.inject({
+      method: 'DELETE',
+      url: '/api/itineraries/trip.json',
+      headers: { 'if-match': '"etag-stale"' },
+    });
+    expect(staleDeleteRes.statusCode).toBe(412);
+
+    ledger = await spendLedgerService.getLedger('local-dev@localhost');
+    expect(ledger.totals.turns).toBe(3);
+    expect(ledger.recentTurns[0]).toMatchObject({
+      operation: 'itinerary_storage',
+      status: 'success',
+      infra: {
+        lambdaRequests: 1,
+        cloudFrontRequests: 1,
+        s3GetOrHeadOps: 1,
+        s3PutOrListOps: 0,
+        s3DeleteOps: 0,
+      },
+    });
+  });
+
+  it('records aborted non-Scout POST /api/copilot/generate over real HTTP with status "aborted"', async () => {
+    let enteredGenerate!: () => void;
+    const generateEntered = new Promise<void>((resolve) => {
+      enteredGenerate = resolve;
+    });
+    let releaseGenerate!: () => void;
+    const generateReleased = new Promise<void>((resolve) => {
+      releaseGenerate = resolve;
+    });
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith('/models')) {
+        return makeJsonResponse(MOCK_OPENROUTER_CATALOG);
+      }
+      enteredGenerate();
+      await generateReleased;
+      return makeJsonResponse({
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: {
+              content: JSON.stringify({
+                title: 'Red Rock Vista',
+                message: 'Target arrival 10:30 AM.',
+                speech: 'Approaching Red Rock Vista ahead.',
+                recommended_trigger_radius_miles: 2.0,
+              }),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 60, completion_tokens: 15, cost: 0.0002 },
+      });
+    });
+
+    const adapter = new OpenRouterHarnessAdapter({
+      apiKey: 'sk-or-v1-test',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const spendLedgerService = new SpendLedgerService({ spendDir: tempDir });
+    const recordTurnSpy = vi.spyOn(spendLedgerService, 'recordTurn');
+    const app = createApp({
+      logger: false,
+      aiService: new AiService({ adapters: [adapter] }),
+      spendLedgerService,
+    });
+
+    await withTrackedHttpServer(app, async ({ port }) => {
+      const req = http.request({
+        host: '127.0.0.1',
+        port,
+        path: '/api/copilot/generate',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      req.on('error', () => undefined);
+      req.end(JSON.stringify({ waypoint: sampleWaypoint }));
+
+      await generateEntered;
+      req.destroy();
+      await new Promise((r) => setTimeout(r, 30));
+      releaseGenerate();
+
+      await vi.waitFor(
+        () => {
+          expect(recordTurnSpy).toHaveBeenCalledTimes(1);
+        },
+        { timeout: 3_000 }
+      );
+      await new Promise((r) => setTimeout(r, 50));
+      expect(recordTurnSpy).toHaveBeenCalledTimes(1);
+
+      const ledger = await spendLedgerService.getLedger('local-dev@localhost');
+      expect(ledger.totals.turns).toBe(1);
+      expect(ledger.recentTurns).toHaveLength(1);
+      expect(ledger.recentTurns[0]).toMatchObject({
+        operation: 'copilot_alert',
+        status: 'aborted',
+        aiCalls: 1,
+        aiCostNanos: 200_000,
+        totalCostUsd: '0.000200000',
+      });
     });
   });
 });
