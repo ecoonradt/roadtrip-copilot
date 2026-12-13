@@ -93,7 +93,7 @@ roadtrip-copilot/
 │   │   ├── loadEnv.ts         # .env loader side-effect module via process.loadEnvFile
 │   │   ├── hooks/             # Fastify preHandler hooks (authGuard.ts dual-mode OIDC + allowlist gate)
 │   │   ├── routes/            # Fastify plugins (auth.ts, routing.ts, ai.ts, device.ts, itineraries.ts, scout.ts, settings.ts)
-│   │   ├── services/          # Business logic (authService, routeService, geocodeService, routeCache, spendMath, deviceService, itineraryStorageService, userSettingsService)
+│   │   ├── services/          # Business logic (authService, routeService, geocodeService, routeCache, spendMath, spendLedger, spendLedgerService, deviceService, userJsonStore, itineraryStorageService, userSettingsService)
 │   │   │   ├── ai/            # Provider-neutral AI abstraction, shared tool helpers & alert copywriting (aiService, aiRegistry, promptBuilder, schemaParser, toolHelpers)
 │   │   │   │   └── openrouter/# OpenRouter provider implementation (openrouterService, openrouterCatalog)
 │   │   │   └── scout/         # Route Scout conversational co-pilot (scoutService, placeId, scoutTools)
