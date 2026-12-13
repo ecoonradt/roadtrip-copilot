@@ -106,12 +106,12 @@ roadtrip-copilot/
 │   │   ├── App.tsx            # Main application layout, auth gate & state coordinator
 │   │   ├── test-helpers/      # Shared UI test fixtures and mock harnesses (testHarness.tsx)
 │   │   ├── integration-tests/ # Cross-component React workflow tests (mounted App state cascades)
-│   │   ├── components/        # AppHeader, AccountMenu, AuthGateScreen, DayTabBar, RouteSelectorModal, SettingsModal, MapCanvas, TimelineSidebar, SearchBar, EditWaypointModal, ExportModal, RouteScoutDrawer, InlineEdit
+│   │   ├── components/        # AppHeader, AccountMenu, AuthGateScreen, DayTabBar, RouteSelectorModal, SettingsModal, SpendDetailsModal, MapCanvas, TimelineSidebar, SearchBar, EditWaypointModal, ExportModal, RouteScoutDrawer, InlineEdit
 │   │   ├── engine/            # cascade.ts (math cascade), googleMapsUrl.ts (chunking), export.ts (V2 JSON), itineraryParser.ts (multi-day import), sampleTrip.ts (in-code sample route factory)
 │   │   ├── services/          # api.ts (HTTP client), aiQueue.ts (concurrency queue)
-│   │   ├── utils/             # itinerarySession.ts (stable trip session identity), aiModels.ts (provider-grouped model sorting)
+│   │   ├── utils/             # itinerarySession.ts (stable trip session identity), aiModels.ts (provider-grouped model sorting), spendFormat.ts (exact nanodollar spend formatting and recovery buffer helpers)
 │   │   ├── constants/         # aiCopy.ts (provider-neutral AI-disabled UI copy)
-│   │   └── types/             # Frontend data models (auth, routing, ai, scout, settings)
+│   │   └── types/             # Frontend data models (auth, routing, ai, scout, settings, spend)
 │   └── e2e/                   # Playwright header/account/session checks (*.browser.ts). Vitest files live next to the modules they test.
 └── app/
     ├── build.gradle.kts       # App module dependencies & SDK config

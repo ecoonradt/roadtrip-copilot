@@ -12,6 +12,7 @@ import {
   Wrench,
   ChevronDown,
   ChevronRight,
+  Receipt,
 } from 'lucide-react';
 import type { AiModelOption } from '../types/ai';
 import { groupModelsByProvider } from '../utils/aiModels';
@@ -45,6 +46,7 @@ export interface SettingsModalProps {
   isLoading?: boolean;
   loadError?: string | null;
   onRetryLoad?: () => void;
+  onOpenSpendDetails?: () => void;
 }
 
 function isScoutEligibleModel(model: AiModelOption): boolean {
@@ -131,6 +133,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isLoading = false,
   loadError,
   onRetryLoad,
+  onOpenSpendDetails,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<ModelFilterTab>('all');
@@ -521,16 +524,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            aria-label="Close settings"
-            onClick={onClose}
-            disabled={isSaving}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenSpendDetails && (
+              <button
+                type="button"
+                aria-label="Usage & Spend"
+                onClick={onOpenSpendDetails}
+                disabled={isSaving}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Receipt className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                <span>Usage &amp; Spend</span>
+              </button>
+            )}
+            <button
+              ref={closeButtonRef}
+              type="button"
+              aria-label="Close settings"
+              onClick={onClose}
+              disabled={isSaving}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Default Models Strip */}

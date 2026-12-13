@@ -106,6 +106,37 @@ export interface UserSpendLedger {
   recentTurns: SpendTurnRecord[];
 }
 
+export interface SpendBillingSummary {
+  recoveryFactor: string;
+  rawTotalCostNanos: number;
+  rawTotalCostUsd: string;
+  bufferCostNanos: number;
+  bufferCostUsd: string;
+  billedTotalCostNanos: number;
+  billedTotalCostUsd: string;
+}
+
+export interface UserSpendResponse extends UserSpendLedger {
+  billing: SpendBillingSummary;
+}
+
+export interface TurnSpendSnapshot {
+  aiCostNanos: number;
+  toolCostNanos: number;
+  infraCostNanos: number;
+  rawTotalCostNanos: number;
+  bufferCostNanos: number;
+  billedTotalCostNanos: number;
+  billedTotalCostUsd: string;
+  recoveryFactor: string;
+  aiCalls: number;
+  unmeteredAiCalls: number;
+  googlePlacesCalls: number;
+  braveSearchCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export type SpendEnvironment = 'cloud' | 'local';
 
 export interface SpendTurnContext {
@@ -117,6 +148,7 @@ export interface SpendTurnContext {
   addAiUsage(event: AiUsageEvent): void;
   addToolUsage(event: ToolUsageEvent): void;
   snapshotInfra(): InfraUsageMetrics;
+  snapshotTurnSpend?(recoveryFactor?: string): TurnSpendSnapshot;
 }
 
 export const MAX_RECENT_TURNS = 200;

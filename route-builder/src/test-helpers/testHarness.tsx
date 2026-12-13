@@ -37,6 +37,7 @@ const mockedApi = vi.hoisted(() => ({
   logoutAuth: vi.fn(),
   fetchUserSettings: vi.fn(),
   saveUserSettings: vi.fn(),
+  fetchUserSpend: vi.fn(),
 }));
 export const api = mockedApi;
 export const act = renderer.act;
@@ -176,6 +177,52 @@ beforeEach(() => {
   api.fetchAiStatus.mockResolvedValue({ available: false });
   api.fetchAuthStatus.mockResolvedValue({ authEnabled: false, authenticated: true, authorized: true, user: null });
   api.fetchUserSettings.mockImplementation(async () => ({ ...mockSettingsState }));
+  api.fetchUserSpend.mockResolvedValue({
+    schemaVersion: 1,
+    userEmail: 'local-dev@localhost',
+    updatedAt: '',
+    totals: {
+      turns: 0,
+      aiCalls: 0,
+      unmeteredAiCalls: 0,
+      stalePricedAiCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadInputTokens: 0,
+      cacheWriteInputTokens: 0,
+      googlePlacesCalls: 0,
+      braveSearchCalls: 0,
+      lambdaDurationMs: 0,
+      lambdaRequests: 0,
+      s3GetOrHeadOps: 0,
+      s3PutOrListOps: 0,
+      s3DeleteOps: 0,
+      cloudFrontRequests: 0,
+      cloudFrontEgressBytes: 0,
+      aiCostNanos: 0,
+      toolCostNanos: 0,
+      infraCostNanos: 0,
+      totalCostNanos: 0,
+      aiCostUsd: '0.000000',
+      toolCostUsd: '0.000000',
+      infraCostUsd: '0.000000',
+      totalCostUsd: '0.000000',
+    },
+    byMonth: {},
+    byDay: {},
+    byModel: {},
+    byOperation: {},
+    recentTurns: [],
+    billing: {
+      recoveryFactor: '1.25',
+      rawTotalCostNanos: 0,
+      rawTotalCostUsd: '0.000000',
+      bufferCostNanos: 0,
+      bufferCostUsd: '0.000000',
+      billedTotalCostNanos: 0,
+      billedTotalCostUsd: '0.000000',
+    },
+  });
   api.saveUserSettings.mockImplementation(async (patch: Record<string, unknown>) => {
     mockSettingsState = {
       schemaVersion: 1,

@@ -1,7 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createApp } from '../app.js';
@@ -15,35 +14,13 @@ import {
   SpendLedgerService,
   type ISpendLedgerService,
 } from '../services/spendLedgerService.js';
+import { SpendConfigError } from '../services/spendMath.js';
 import { sanitizeEmailForObjectKey } from '../services/userJsonStore.js';
 import {
   MOCK_OPENROUTER_CATALOG,
   makeJsonResponse,
   sampleWaypoint,
 } from '../test-helpers/spendTestFixtures.js';
-
-const FRONTEND_SRC_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../src'
-);
-
-async function collectNonTestSourceFiles(dir: string): Promise<string[]> {
-  const entries = await fs.readdir(dir, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await collectNonTestSourceFiles(fullPath)));
-    } else if (
-      entry.isFile() &&
-      /\.(ts|tsx|js|jsx)$/.test(entry.name) &&
-      !/\.test\.(ts|tsx|js|jsx)$/.test(entry.name)
-    ) {
-      files.push(fullPath);
-    }
-  }
-  return files;
-}
 
 describe('GET /api/spend route', () => {
   const jwtSecret = 'test-jwt-secret-for-spend-routes-verification!!';
@@ -54,6 +31,7 @@ describe('GET /api/spend route', () => {
     delete process.env.S3_STORAGE_BUCKET;
     delete process.env.AUTH_ENABLED;
     delete process.env.OPENROUTER_API_KEY;
+    delete process.env.SPEND_RECOVERY_FACTOR;
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'copilot-spend-route-test-'));
   });
 
@@ -98,7 +76,7 @@ describe('GET /api/spend route', () => {
     expect(await fs.readdir(tempDir)).toEqual([]);
   });
 
-  it('returns an initialized empty schema v1 ledger on first GET /api/spend without creating files or turns', async () => {
+  it('returns an initialized empty schema v1 ledger and billing summary on first GET /api/spend without creating files or turns', async () => {
     const authService = new AuthService({
       authEnabled: true,
       jwtSecret,
@@ -149,6 +127,15 @@ describe('GET /api/spend route', () => {
       byModel: {},
       byOperation: {},
       recentTurns: [],
+      billing: {
+        recoveryFactor: '1.25',
+        rawTotalCostNanos: 0,
+        rawTotalCostUsd: '0.000000000',
+        bufferCostNanos: 0,
+        bufferCostUsd: '0.000000000',
+        billedTotalCostNanos: 0,
+        billedTotalCostUsd: '0.000000000',
+      },
     };
 
     const cookieRes = await app.inject({
@@ -171,7 +158,7 @@ describe('GET /api/spend route', () => {
     expect(await fs.readdir(tempDir)).toEqual([]);
   });
 
-  it('reflects tracked AI turn rollups accurately, remains read-only on repeat GETs, and isolates users', async () => {
+  it('reflects tracked AI turn rollups and recovery billing accurately while keeping persisted spend.json raw', async () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (url.endsWith('/models')) {
         return makeJsonResponse(MOCK_OPENROUTER_CATALOG);
@@ -256,6 +243,15 @@ describe('GET /api/spend route', () => {
       infraCostUsd: '0.000000000',
       totalCostUsd: '0.000420000',
     });
+    expect(ledger.billing).toEqual({
+      recoveryFactor: '1.25',
+      rawTotalCostNanos: 420_000,
+      rawTotalCostUsd: '0.000420000',
+      bufferCostNanos: 105_000,
+      bufferCostUsd: '0.000105000',
+      billedTotalCostNanos: 525_000,
+      billedTotalCostUsd: '0.000525000',
+    });
     expect(ledger.byOperation.copilot_alert).toMatchObject({
       turns: 1,
       aiCalls: 1,
@@ -270,6 +266,13 @@ describe('GET /api/spend route', () => {
       modelId: '~anthropic/claude-haiku-latest',
       totalCostUsd: '0.000420000',
     });
+
+    // Persisted ledger file on disk must preserve raw standard list-rate nanodollars and omit billing
+    const persistedPath = path.join(tempDir, `${sanitizeEmailForObjectKey('eric@example.com')}.json`);
+    const persisted = JSON.parse(await fs.readFile(persistedPath, 'utf-8')) as Record<string, unknown>;
+    expect(persisted.schemaVersion).toBe(1);
+    expect(persisted.billing).toBeUndefined();
+    expect((persisted.totals as Record<string, unknown>).totalCostNanos).toBe(420_000);
 
     // Repeated GET /api/spend does not increment turns or alter spend
     const secondSpendRes = await app.inject({
@@ -291,6 +294,74 @@ describe('GET /api/spend route', () => {
     expect(bobSpendRes.json().userEmail).toBe('bob@example.com');
     expect(bobSpendRes.json().totals.turns).toBe(0);
     expect(bobSpendRes.json().totals.totalCostUsd).toBe('0.000000000');
+    expect(bobSpendRes.json().billing.billedTotalCostNanos).toBe(0);
+  });
+
+  it('applies configurable recoveryFactor and rejects invalid recoveryFactor overrides loudly', async () => {
+    const authService = new AuthService({ authEnabled: false });
+    const ledger = createEmptyUserSpendLedger('local-dev@localhost');
+    ledger.totals.turns = 1;
+    ledger.totals.aiCostNanos = 400_000;
+    ledger.totals.totalCostNanos = 400_000;
+    ledger.totals.aiCostUsd = '0.000400000';
+    ledger.totals.totalCostUsd = '0.000400000';
+
+    const seededService: ISpendLedgerService = {
+      getLedger: async () => ledger,
+      recordTurn: vi.fn(),
+    };
+
+    const customApp = createApp({
+      authService,
+      spendLedgerService: seededService,
+      recoveryFactor: '1.5',
+    });
+    const customRes = await customApp.inject({ method: 'GET', url: '/api/spend' });
+    expect(customRes.statusCode).toBe(200);
+    expect(customRes.json().billing).toEqual({
+      recoveryFactor: '1.5',
+      rawTotalCostNanos: 400_000,
+      rawTotalCostUsd: '0.000400000',
+      bufferCostNanos: 200_000,
+      bufferCostUsd: '0.000200000',
+      billedTotalCostNanos: 600_000,
+      billedTotalCostUsd: '0.000600000',
+    });
+
+    for (const invalid of ['', '0.9', 'bad']) {
+      expect(() =>
+        createApp({
+          authService,
+          spendLedgerService: seededService,
+          recoveryFactor: invalid,
+        })
+      ).toThrow(SpendConfigError);
+    }
+
+    // Verify SPEND_RECOVERY_FACTOR env override is read when spendMath/app initialize
+    process.env.SPEND_RECOVERY_FACTOR = '1.35';
+    vi.resetModules();
+    const freshAppMod = await import('../app.js');
+    const envApp = freshAppMod.createApp({
+      authService,
+      spendLedgerService: seededService,
+    });
+    const envRes = await envApp.inject({ method: 'GET', url: '/api/spend' });
+    expect(envRes.statusCode).toBe(200);
+    expect(envRes.json().billing).toEqual({
+      recoveryFactor: '1.35',
+      rawTotalCostNanos: 400_000,
+      rawTotalCostUsd: '0.000400000',
+      bufferCostNanos: 140_000,
+      bufferCostUsd: '0.000140000',
+      billedTotalCostNanos: 540_000,
+      billedTotalCostUsd: '0.000540000',
+    });
+
+    process.env.SPEND_RECOVERY_FACTOR = '0.75';
+    vi.resetModules();
+    await expect(import('../app.js')).rejects.toThrow(/SPEND_RECOVERY_FACTOR/);
+    vi.resetModules();
   });
 
   it('works in local dev mode (authEnabled: false) using local-dev@localhost', async () => {
@@ -337,6 +408,15 @@ describe('GET /api/spend route', () => {
       aiCostNanos: 150_000,
       totalCostNanos: 150_000,
       totalCostUsd: '0.000150000',
+    });
+    expect(afterRes.json().billing).toEqual({
+      recoveryFactor: '1.25',
+      rawTotalCostNanos: 150_000,
+      rawTotalCostUsd: '0.000150000',
+      bufferCostNanos: 37_500,
+      bufferCostUsd: '0.000037500',
+      billedTotalCostNanos: 187_500,
+      billedTotalCostUsd: '0.000187500',
     });
   });
 
@@ -432,19 +512,5 @@ describe('GET /api/spend route', () => {
     });
     const s3MismatchRes = await s3MismatchApp.inject({ method: 'GET', url: '/api/spend' });
     expect(s3MismatchRes.statusCode).toBe(500);
-  });
-
-  it('keeps frontend Web Studio UI free of /api/spend references (zero UI changes)', async () => {
-    const sourceFiles = await collectNonTestSourceFiles(FRONTEND_SRC_DIR);
-    expect(sourceFiles.length).toBeGreaterThan(0);
-
-    const offendingFiles: string[] = [];
-    for (const filePath of sourceFiles) {
-      const content = await fs.readFile(filePath, 'utf-8');
-      if (content.includes('/api/spend')) {
-        offendingFiles.push(path.relative(FRONTEND_SRC_DIR, filePath));
-      }
-    }
-    expect(offendingFiles).toEqual([]);
   });
 });
