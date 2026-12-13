@@ -12,6 +12,24 @@ import {
   type DeleteObjectCommandInput,
   type HeadObjectOutput,
 } from '@aws-sdk/client-s3';
+import {
+  KeyedMutex,
+  LockTimeoutError,
+  PreconditionFailedError,
+  isNotFoundError,
+  isPreconditionFailedError,
+  sanitizeEmailForObjectKey,
+  streamToString,
+  type KeyedMutexOptions,
+} from './userJsonStore.js';
+
+export {
+  KeyedMutex,
+  LockTimeoutError,
+  PreconditionFailedError,
+  sanitizeEmailForObjectKey,
+  type KeyedMutexOptions,
+};
 
 export interface ItineraryDaySummary {
   dayNumber: number;
@@ -62,14 +80,6 @@ export interface DeleteItineraryOptions {
 export interface DeleteItineraryResult {
   success: boolean;
   fileName: string;
-}
-
-export class PreconditionFailedError extends Error {
-  readonly statusCode: number = 412;
-  constructor(message = 'Precondition Failed') {
-    super(message);
-    this.name = 'PreconditionFailedError';
-  }
 }
 
 export interface IItineraryStorageService {
@@ -203,168 +213,6 @@ export function extractMetadataSummary(
     etag,
   };
 }
-
-async function streamToString(stream: unknown): Promise<string> {
-  if (!stream) return '';
-  if (
-    typeof (stream as { transformToString?: () => Promise<string> }).transformToString ===
-    'function'
-  ) {
-    return (stream as { transformToString: () => Promise<string> }).transformToString();
-  }
-  if (typeof (stream as { text?: () => Promise<string> }).text === 'function') {
-    return (stream as { text: () => Promise<string> }).text();
-  }
-  if (typeof (stream as NodeJS.ReadableStream)[Symbol.asyncIterator] === 'function') {
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream as AsyncIterable<Uint8Array | string>) {
-      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk));
-    }
-    return Buffer.concat(chunks).toString('utf-8');
-  }
-  if (typeof stream === 'string') return stream;
-  return String(stream);
-}
-
-function isNotFoundError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as {
-    name?: string;
-    code?: string;
-    $metadata?: { httpStatusCode?: number };
-  };
-  return (
-    e.name === 'NoSuchKey' ||
-    e.name === 'NotFound' ||
-    e.code === 'NoSuchKey' ||
-    e.code === 'NotFound' ||
-    e.$metadata?.httpStatusCode === 404
-  );
-}
-
-function isPreconditionFailedError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as {
-    name?: string;
-    code?: string;
-    $metadata?: { httpStatusCode?: number };
-    message?: string;
-  };
-  return (
-    e.name === 'PreconditionFailed' ||
-    e.code === 'PreconditionFailed' ||
-    e.$metadata?.httpStatusCode === 412 ||
-    (typeof e.message === 'string' && e.message.toLowerCase().includes('precondition failed'))
-  );
-}
-export interface KeyedMutexOptions {
-  timeoutMs?: number;
-}
-
-export class LockTimeoutError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'LockTimeoutError';
-    Object.setPrototypeOf(this, LockTimeoutError.prototype);
-  }
-}
-
-interface MutexWaiter {
-  grant: () => void;
-}
-
-interface MutexState {
-  locked: boolean;
-  waiters: MutexWaiter[];
-}
-
-/**
- * In-process FIFO keyed mutex for coordinating concurrent writes to the same local file.
- *
- * NOTE: Single-process by design. Running multiple server processes against the same
- * local itineraries directory is unsupported. In production, Amazon S3 provides
- * cross-process atomicity via HTTP conditional writes (If-Match / If-None-Match).
- */
-export class KeyedMutex {
-  static readonly DEFAULT_TIMEOUT_MS = 5000;
-  private static states = new Map<string, MutexState>();
-
-  static async runExclusive<T>(
-    key: string,
-    fn: () => Promise<T>,
-    options?: KeyedMutexOptions
-  ): Promise<T> {
-    const canonicalKey = path.resolve(key);
-    const timeoutMs = options?.timeoutMs ?? KeyedMutex.DEFAULT_TIMEOUT_MS;
-
-    let state = KeyedMutex.states.get(canonicalKey);
-    if (!state) {
-      state = { locked: false, waiters: [] };
-      KeyedMutex.states.set(canonicalKey, state);
-    }
-
-    if (state.locked) {
-      await new Promise<void>((resolve, reject) => {
-        let granted = false;
-        let timer: NodeJS.Timeout | null = null;
-
-        const waiter: MutexWaiter = {
-          grant: () => {
-            granted = true;
-            if (timer) {
-              clearTimeout(timer);
-              timer = null;
-            }
-            resolve();
-          },
-        };
-
-        timer = setTimeout(() => {
-          if (granted) return;
-          const current = KeyedMutex.states.get(canonicalKey);
-          if (current) {
-            const idx = current.waiters.indexOf(waiter);
-            if (idx !== -1) {
-              current.waiters.splice(idx, 1);
-            }
-            if (!current.locked && current.waiters.length === 0) {
-              KeyedMutex.states.delete(canonicalKey);
-            }
-          }
-          reject(new LockTimeoutError(`Timeout acquiring lock for ${key} after ${timeoutMs}ms`));
-        }, timeoutMs);
-
-        state!.waiters.push(waiter);
-      });
-    } else {
-      state.locked = true;
-    }
-
-    try {
-      return await fn();
-    } finally {
-      const current = KeyedMutex.states.get(canonicalKey);
-      if (current) {
-        if (current.waiters.length > 0) {
-          const nextWaiter = current.waiters.shift()!;
-          nextWaiter.grant();
-        } else {
-          current.locked = false;
-          KeyedMutex.states.delete(canonicalKey);
-        }
-      }
-    }
-  }
-
-  async runExclusive<T>(
-    key: string,
-    fn: () => Promise<T>,
-    options?: KeyedMutexOptions
-  ): Promise<T> {
-    return KeyedMutex.runExclusive(key, fn, options);
-  }
-}
-
 
 export interface LocalFileSystemStorageOptions {
   storageDirectories?: string[];
@@ -593,13 +441,6 @@ export interface S3ItineraryStorageOptions {
   bucketName?: string;
   s3Client?: S3Client;
   region?: string;
-}
-
-export function sanitizeEmailForObjectKey(userEmail?: string): string {
-  const rawEmail = (userEmail || '').trim().toLowerCase() || 'local-dev@localhost';
-  return rawEmail.replace(/[^a-z0-9.@+_-]/g, (c) => {
-    return `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`;
-  });
 }
 
 export class S3ItineraryStorageService implements IItineraryStorageService {
