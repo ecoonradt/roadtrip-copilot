@@ -29,8 +29,9 @@ Options:
   --bucket <bucket>     Override S3 bucket name for --cloud mode
   --region <region>     AWS region (default: AWS_REGION, CDK_DEFAULT_REGION, or us-east-2)
   --spend-dir <dir>     Override local spend directory for --local mode
-  --month <YYYY-MM>     Filter/target month (UTC YYYY-MM)
-  --json                Print raw validated JSON output
+  --month <YYYY-MM>     Filter/target month (UTC YYYY-MM) for text output and --aws-bill
+  --json                Print full raw validated ledger JSON (ignores --month on ledger;
+                        still passes --month to --aws-bill when combined)
   --aws-bill            Query AWS Cost Explorer UnblendedCost / NetUnblendedCost (UTC month)
   --aws-metrics         Print Lambda, S3 bucket, and ECR diagnostic metrics
   -h, --help            Show this help message
@@ -423,6 +424,8 @@ if [ "$SHOW_AWS_METRICS" = "true" ]; then
     S3_LS_EXIT=$?
     set -e
     if [ "$S3_LS_EXIT" -ne 0 ]; then
+      # AWS CLI `s3 ls --summarize` can exit 1 with empty stderr on an empty bucket (aws-cli #866/#5544);
+      # accept only when stderr is empty and summary lines are present so real S3 errors still fail loudly.
       if [ "$S3_LS_EXIT" -eq 1 ] && [ ! -s "$METRICS_ERR" ] && grep -q "Total Objects:" "$S3_LS_OUT"; then
         :
       elif [ -s "$METRICS_ERR" ]; then

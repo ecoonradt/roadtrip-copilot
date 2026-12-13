@@ -129,6 +129,7 @@ This document is the **Tier 2 Phase Roadmap** for the **Route Scout Cloud Archit
      * `./scripts/ci_check.sh` and `cd route-builder && npm run test:browser` pass with zero errors.
      * Deployed to AWS via `./scripts/deploy_cloud.sh` and verified via `GET /api/spend` and `./scripts/check_spend.sh`.
      * Living documentation (`AGENTS.md`, `README.md`, `route-builder/AGENTS.md`, `route-builder/README.md`, `docs/reference/directory-layout.md`, `docs/README.md`) updated in lockstep.
+  * **Milestone Status:** **Implementation Complete (Steps 1–5) — Pending Live AWS Deployment & Verification.** All code, automated tests (`./scripts/ci_check.sh`, Playwright browser suite), and living documentation are complete. Remaining DoD item: deploy to AWS via `./scripts/deploy_cloud.sh`, verify live `GET /api/spend` and `./scripts/check_spend.sh --cloud --aws-bill --aws-metrics`, then archive `WP-04.5`.
 
 ---
 
