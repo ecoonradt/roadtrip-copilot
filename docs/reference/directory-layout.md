@@ -85,6 +85,7 @@ roadtrip-copilot/
 │   ├── package.json           # Node scripts (dev, build, lint, test, test:frontend, test:backend, test:browser)
 │   ├── eslint.config.mjs      # ESLint architectural boundary rules (eslint-plugin-boundaries)
 │   ├── vite.config.ts         # Vite configuration with /api reverse proxy to port 3001
+│   ├── vitest.config.ts       # Vitest configuration with per-worker spend ledger isolation
 │   ├── playwright.config.ts   # Fixture-backed Chromium header/account acceptance test configuration
 │   ├── server/                # Fastify TypeScript backend
 │   │   ├── tsconfig.json      # Backend editor TypeScript configuration (extends tsconfig.test.server.json)
@@ -93,11 +94,12 @@ roadtrip-copilot/
 │   │   ├── loadEnv.ts         # .env loader side-effect module via process.loadEnvFile
 │   │   ├── hooks/             # Fastify preHandler hooks (authGuard.ts dual-mode OIDC + allowlist gate)
 │   │   ├── routes/            # Fastify plugins (auth.ts, routing.ts, ai.ts, device.ts, itineraries.ts, scout.ts, settings.ts)
-│   │   ├── services/          # Business logic (authService, routeService, geocodeService, routeCache, spendMath, spendLedger, spendLedgerService, deviceService, userJsonStore, itineraryStorageService, userSettingsService)
+│   │   ├── services/          # Business logic (authService, routeService, geocodeService, routeCache, spendMath, spendLedger, spendLedgerService, spendInfraMeter, deviceService, userJsonStore, itineraryStorageService, userSettingsService)
 │   │   │   ├── ai/            # Provider-neutral AI abstraction, shared tool helpers & alert copywriting (aiService, aiRegistry, promptBuilder, schemaParser, toolHelpers)
 │   │   │   │   └── openrouter/# OpenRouter provider implementation (openrouterService, openrouterCatalog)
 │   │   │   └── scout/         # Route Scout conversational co-pilot (scoutService, placeId, scoutTools)
 │   │   │       └── tools/     # Grounding, suggestion & web discovery tool modules (corridorTools, geo, scheduleSimulator, suggestionTools, urlSafety, types)
+│   │   ├── test-helpers/      # Vitest spend isolation setup & shared backend test fixtures (vitestSpendGlobalSetup, vitestSpendIsolation, spendTestFixtures)
 │   │   └── types/             # Strict TypeScript interfaces (index, auth, routing, ai, scout, settings, spend — 0 any types)
 │   ├── src/                   # React frontend
 │   │   ├── App.tsx            # Main application layout, auth gate & state coordinator
