@@ -1,22 +1,13 @@
-import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
-import crypto from 'node:crypto';
+import type { S3Client } from '@aws-sdk/client-s3';
 import {
-  S3Client,
-  GetObjectCommand,
-  PutObjectCommand,
-  type PutObjectCommandInput,
-} from '@aws-sdk/client-s3';
-import {
-  KeyedMutex,
-  PreconditionFailedError,
-  sanitizeEmailForObjectKey,
-} from './itineraryStorageService.js';
+  LocalUserJsonStore,
+  S3UserJsonStore,
+  type UserJsonDocumentSpec,
+} from './userJsonStore.js';
 import type { UserSettings, UserSettingsUpdate } from '../types/settings.js';
 
 export const MAX_ENABLED_MODELS = 500;
 export const MAX_MODEL_ID_LENGTH = 200;
-const MAX_S3_CAS_RETRIES = 4;
 
 export class InvalidSettingsError extends Error {
   readonly statusCode = 400;
@@ -170,88 +161,29 @@ function mergeSettings(current: UserSettings, update: UserSettingsUpdate): UserS
   };
 }
 
-function resolveDefaultLocalSettingsDir(): string {
-  const cwd = process.cwd();
-  const base = path.basename(cwd);
-  const root = base === 'route-builder' ? path.resolve(cwd, '..') : cwd;
-  return path.resolve(root, 'itineraries/.settings');
-}
-
-function isNotFoundError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as {
-    name?: string;
-    Code?: string;
-    code?: string;
-    $metadata?: { httpStatusCode?: number };
-  };
-  return (
-    e.name === 'NoSuchKey' ||
-    e.name === 'NotFound' ||
-    e.Code === 'NoSuchKey' ||
-    e.code === 'ENOENT' ||
-    e.$metadata?.httpStatusCode === 404
-  );
-}
-
-function isPreconditionFailedError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
-  return (
-    e.name === 'PreconditionFailed' ||
-    e.Code === 'PreconditionFailed' ||
-    e.$metadata?.httpStatusCode === 412
-  );
-}
-
-async function streamToString(body: unknown): Promise<string> {
-  if (!body) return '';
-  if (typeof body === 'string') return body;
-  const b = body as {
-    transformToString?: () => Promise<string>;
-    [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array | string>;
-  };
-  if (typeof b.transformToString === 'function') {
-    return b.transformToString();
-  }
-  const chunks: Buffer[] = [];
-  for await (const chunk of body as AsyncIterable<Uint8Array | string>) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks).toString('utf-8');
-}
+const USER_SETTINGS_SPEC: UserJsonDocumentSpec<UserSettings> = {
+  documentName: 'settings',
+  resourceLabel: 'settings',
+  parse: (rawText) => normalizeStoredSettings(JSON.parse(rawText)),
+  createDefault: () => createDefaultUserSettings(),
+};
 
 export interface LocalUserSettingsOptions {
   settingsDir?: string;
 }
 
 export class LocalUserSettingsService implements IUserSettingsService {
-  private readonly settingsDir: string;
+  private readonly store: LocalUserJsonStore<UserSettings>;
 
   constructor(options: LocalUserSettingsOptions = {}) {
-    this.settingsDir = options.settingsDir || resolveDefaultLocalSettingsDir();
-  }
-
-  private getFilePath(userEmail?: string): string {
-    const safeEmail = sanitizeEmailForObjectKey(userEmail);
-    return path.join(this.settingsDir, `${safeEmail}.json`);
-  }
-
-  private async readSettingsFile(filePath: string): Promise<UserSettings> {
-    try {
-      const raw = await fs.readFile(filePath, 'utf-8');
-      return normalizeStoredSettings(JSON.parse(raw));
-    } catch (err: unknown) {
-      if (isNotFoundError(err)) {
-        return createDefaultUserSettings();
-      }
-      throw err;
-    }
+    this.store = new LocalUserJsonStore<UserSettings>({
+      spec: USER_SETTINGS_SPEC,
+      dir: options.settingsDir,
+    });
   }
 
   async getSettings(userEmail?: string): Promise<UserSettings> {
-    const filePath = this.getFilePath(userEmail);
-    return KeyedMutex.runExclusive(filePath, async () => this.readSettingsFile(filePath));
+    return this.store.get(userEmail);
   }
 
   async updateSettings(
@@ -259,22 +191,9 @@ export class LocalUserSettingsService implements IUserSettingsService {
     patch: UserSettingsUpdate
   ): Promise<UserSettings> {
     const validated = validateUserSettingsUpdate(patch);
-    const filePath = this.getFilePath(userEmail);
-
-    return KeyedMutex.runExclusive(filePath, async () => {
-      await fs.mkdir(this.settingsDir, { recursive: true });
-      const current = await this.readSettingsFile(filePath);
-      const next = mergeSettings(current, validated);
-      const tmpPath = `${filePath}.${crypto.randomUUID()}.tmp`;
-      try {
-        await fs.writeFile(tmpPath, JSON.stringify(next, null, 2), 'utf-8');
-        await fs.rename(tmpPath, filePath);
-      } catch (err: unknown) {
-        await fs.unlink(tmpPath).catch(() => {});
-        throw err;
-      }
-      return next;
-    });
+    return this.store.update(userEmail, (current) => ({
+      doc: mergeSettings(current, validated),
+    }));
   }
 }
 
@@ -285,50 +204,24 @@ export interface S3UserSettingsOptions {
 }
 
 export class S3UserSettingsService implements IUserSettingsService {
-  private readonly bucketName: string;
-  private readonly client: S3Client;
+  private readonly store: S3UserJsonStore<UserSettings>;
 
   constructor(options: S3UserSettingsOptions = {}) {
-    this.bucketName = options.bucketName || process.env.S3_STORAGE_BUCKET || '';
-    if (!this.bucketName) {
-      throw new Error(
-        'S3UserSettingsService requires bucketName option or S3_STORAGE_BUCKET environment variable'
-      );
-    }
-    const region = options.region ?? process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION;
-    this.client = options.s3Client || new S3Client(region ? { region } : {});
+    this.store = new S3UserJsonStore<UserSettings>({
+      spec: USER_SETTINGS_SPEC,
+      bucketName: options.bucketName,
+      s3Client: options.s3Client,
+      region: options.region,
+      serviceName: 'S3UserSettingsService',
+    });
   }
 
   public getObjectKey(userEmail?: string): string {
-    const safeEmail = sanitizeEmailForObjectKey(userEmail);
-    return `users/${safeEmail}/settings.json`;
-  }
-
-  private async readWithEtag(key: string): Promise<{ settings: UserSettings; etag?: string }> {
-    try {
-      const res = await this.client.send(
-        new GetObjectCommand({
-          Bucket: this.bucketName,
-          Key: key,
-        })
-      );
-      const text = await streamToString(res.Body);
-      return {
-        settings: normalizeStoredSettings(JSON.parse(text)),
-        etag: res.ETag,
-      };
-    } catch (err: unknown) {
-      if (isNotFoundError(err)) {
-        return { settings: createDefaultUserSettings(), etag: undefined };
-      }
-      throw err;
-    }
+    return this.store.getObjectKey(userEmail);
   }
 
   async getSettings(userEmail?: string): Promise<UserSettings> {
-    const key = this.getObjectKey(userEmail);
-    const { settings } = await this.readWithEtag(key);
-    return settings;
+    return this.store.get(userEmail);
   }
 
   async updateSettings(
@@ -336,39 +229,9 @@ export class S3UserSettingsService implements IUserSettingsService {
     patch: UserSettingsUpdate
   ): Promise<UserSettings> {
     const validated = validateUserSettingsUpdate(patch);
-    const key = this.getObjectKey(userEmail);
-
-    return KeyedMutex.runExclusive(`${this.bucketName}/${key}`, async () => {
-      for (let attempt = 0; attempt < MAX_S3_CAS_RETRIES; attempt++) {
-        const { settings: current, etag } = await this.readWithEtag(key);
-        const next = mergeSettings(current, validated);
-
-        const input: PutObjectCommandInput = {
-          Bucket: this.bucketName,
-          Key: key,
-          Body: JSON.stringify(next, null, 2),
-          ContentType: 'application/json',
-          ...(etag ? { IfMatch: etag } : { IfNoneMatch: '*' }),
-        };
-
-        try {
-          await this.client.send(new PutObjectCommand(input));
-          return next;
-        } catch (err: unknown) {
-          if (isPreconditionFailedError(err)) {
-            if (attempt < MAX_S3_CAS_RETRIES - 1) {
-              continue;
-            }
-            throw new PreconditionFailedError(
-              `Concurrent settings update conflict for "${key}" after ${MAX_S3_CAS_RETRIES} attempts`
-            );
-          }
-          throw err;
-        }
-      }
-
-      throw new PreconditionFailedError(`Failed to persist settings for "${key}"`);
-    });
+    return this.store.update(userEmail, (current) => ({
+      doc: mergeSettings(current, validated),
+    }));
   }
 }
 

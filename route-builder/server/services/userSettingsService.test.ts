@@ -221,6 +221,85 @@ describe('UserSettingsService', () => {
         service.updateSettings('driver@example.com', { scoutModelId: 'google/gemini-4-hydrogen' })
       ).rejects.toBeInstanceOf(PreconditionFailedError);
     });
+
+    it('retries HTTP 409 ConditionalRequestConflict with fresh ETag and throws PreconditionFailedError after 4 attempts', async () => {
+      let currentBody = JSON.stringify({
+        schemaVersion: 1,
+        updatedAt: '2026-12-11T00:00:00.000Z',
+        enabledModelIds: null,
+        scoutModelId: null,
+        copywriterModelId: null,
+      });
+      let currentEtag = '"etag-initial"';
+      let putCount = 0;
+
+      const s3RetrySend = vi.fn().mockImplementation(async (cmd: unknown) => {
+        if (cmd instanceof GetObjectCommand) {
+          return { Body: currentBody, ETag: currentEtag };
+        }
+        if (cmd instanceof PutObjectCommand) {
+          putCount += 1;
+          if (putCount === 1) {
+            expect(cmd.input.IfMatch).toBe('"etag-initial"');
+            currentBody = JSON.stringify({
+              schemaVersion: 1,
+              updatedAt: '2026-12-11T00:01:00.000Z',
+              enabledModelIds: ['google/gemini-4-hydrogen'],
+              scoutModelId: null,
+              copywriterModelId: null,
+            });
+            currentEtag = '"etag-concurrent-409"';
+            const err = new Error('ConditionalRequestConflict');
+            (err as { name: string }).name = 'ConditionalRequestConflict';
+            Object.assign(err, { $metadata: { httpStatusCode: 409 } });
+            throw err;
+          }
+          expect(cmd.input.IfMatch).toBe('"etag-concurrent-409"');
+          return { ETag: '"etag-final"' };
+        }
+        throw new Error('Unexpected S3 command');
+      });
+
+      const retryService = new S3UserSettingsService({
+        bucketName: 'app-data-bucket',
+        s3Client: { send: s3RetrySend } as unknown as S3Client,
+      });
+
+      const updated = await retryService.updateSettings('driver@example.com', {
+        copywriterModelId: 'anthropic/claude-haiku-5.5',
+      });
+      expect(putCount).toBe(2);
+      expect(updated.enabledModelIds).toEqual(['google/gemini-4-hydrogen']);
+      expect(updated.copywriterModelId).toBe('anthropic/claude-haiku-5.5');
+
+      // Repeated 409 conflicts exhaust MAX_S3_CAS_RETRIES (4 PutObject attempts) -> PreconditionFailedError
+      const exhaustedSend = vi.fn().mockImplementation(async (cmd: unknown) => {
+        if (cmd instanceof GetObjectCommand) {
+          return { Body: currentBody, ETag: '"etag-stale"' };
+        }
+        if (cmd instanceof PutObjectCommand) {
+          throw Object.assign(new Error('ConditionalRequestConflict'), {
+            Code: 'ConditionalRequestConflict',
+            $metadata: { httpStatusCode: 409 },
+          });
+        }
+        throw new Error('Unexpected S3 command');
+      });
+
+      const exhaustedService = new S3UserSettingsService({
+        bucketName: 'app-data-bucket',
+        s3Client: { send: exhaustedSend } as unknown as S3Client,
+      });
+
+      await expect(
+        exhaustedService.updateSettings('driver@example.com', {
+          scoutModelId: 'google/gemini-4-hydrogen',
+        })
+      ).rejects.toBeInstanceOf(PreconditionFailedError);
+      expect(
+        exhaustedSend.mock.calls.filter(([c]) => c instanceof PutObjectCommand)
+      ).toHaveLength(4);
+    });
   });
 
   describe('Edge cases & cleanup', () => {
