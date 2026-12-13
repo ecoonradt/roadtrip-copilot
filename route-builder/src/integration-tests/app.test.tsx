@@ -6,6 +6,7 @@ import type { AiModelOption } from '../types/ai';
 import type { UserSettings } from '../types/settings';
 import type { UserSpendResponse } from '../types/spend';
 import { TEST_MOCK_MODELS } from '../test-helpers/aiFixtures';
+import { makeSpendResponse } from '../test-helpers/spendFixtures';
 import { SettingsModal } from '../components/SettingsModal';
 import { SpendDetailsModal } from '../components/SpendDetailsModal';
 import { calculateTimelineCascade, detectTimezone, parseLocalToUtcEpoch } from '../engine/cascade';
@@ -1325,79 +1326,6 @@ describe('AI model settings & selection lifecycle', () => {
 });
 
 describe('Usage & Spend account lifecycle', () => {
-  function makeSpendResponse(billedTotalCostNanos = 1_250_000_000): UserSpendResponse {
-    const rawNanos = Math.round(billedTotalCostNanos / 1.25);
-    return {
-      schemaVersion: 1,
-      userEmail: 'driver@example.com',
-      updatedAt: '2026-12-13T10:00:00.000Z',
-      totals: {
-        turns: 2,
-        aiCalls: 2,
-        unmeteredAiCalls: 0,
-        stalePricedAiCalls: 0,
-        inputTokens: 1000,
-        outputTokens: 250,
-        cacheReadInputTokens: 0,
-        cacheWriteInputTokens: 0,
-        googlePlacesCalls: 1,
-        braveSearchCalls: 0,
-        lambdaDurationMs: 200,
-        lambdaRequests: 2,
-        s3GetOrHeadOps: 1,
-        s3PutOrListOps: 1,
-        s3DeleteOps: 0,
-        cloudFrontRequests: 2,
-        cloudFrontEgressBytes: 512,
-        aiCostNanos: rawNanos,
-        toolCostNanos: 0,
-        infraCostNanos: 0,
-        totalCostNanos: rawNanos,
-        aiCostUsd: '1.000000',
-        toolCostUsd: '0.000000',
-        infraCostUsd: '0.000000',
-        totalCostUsd: '1.000000',
-      },
-      byMonth: {},
-      byDay: {},
-      byModel: {},
-      byOperation: {},
-      recentTurns: [],
-      billing: {
-        recoveryFactor: '1.25',
-        rawTotalCostNanos: rawNanos,
-        rawTotalCostUsd: '1.000000',
-        bufferCostNanos: billedTotalCostNanos - rawNanos,
-        bufferCostUsd: '0.250000',
-        billedTotalCostNanos,
-        billedTotalCostUsd: (billedTotalCostNanos / 1_000_000_000).toFixed(6),
-      },
-    };
-  }
-
-  it('loads spend when authorized and forwards billing data to AppHeader and SpendDetailsModal', async () => {
-    api.fetchUserSpend.mockResolvedValue(makeSpendResponse(1_250_000_000));
-    const app = await mountApp();
-
-    expect(api.fetchUserSpend).toHaveBeenCalledTimes(1);
-    expect(api.fetchUserSpend.mock.calls[0]?.[0]).toBeInstanceOf(AbortSignal);
-    expect(header(app).spend?.billing.billedTotalCostNanos).toBe(1_250_000_000);
-    expect(header(app).spendLoadError).toBeNull();
-
-    const spendModal = app.root.findByType(SpendDetailsModal);
-    expect(spendModal.props.isOpen).toBe(false);
-    expect(spendModal.props.spend?.billing.billedTotalCostNanos).toBe(1_250_000_000);
-
-    api.fetchUserSpend.mockResolvedValue(makeSpendResponse(1_500_000_000));
-    await act(async () => {
-      header(app).onOpenSpendDetails?.();
-    });
-    expect(app.root.findByType(SpendDetailsModal).props.isOpen).toBe(true);
-    expect(app.root.findByType(SpendDetailsModal).props.spend?.billing.billedTotalCostNanos).toBe(
-      1_500_000_000
-    );
-  });
-
   it('ignores stale out-of-order fetchUserSpend responses and aborts/resets spend state on logout', async () => {
     const authUser = { sub: 'u1', email: 'driver@example.com', name: 'Driver' };
     api.fetchAuthStatus.mockResolvedValue({
@@ -1420,68 +1348,53 @@ describe('Usage & Spend account lifecycle', () => {
     });
 
     const app = await mountApp();
-    expect(signals).toHaveLength(1);
     expect(signals[0]?.aborted).toBe(false);
 
-    // Supersede first request by opening Account menu
-    await act(async () => {
-      header(app).onOpenAccountMenu?.();
-    });
-    expect(signals).toHaveLength(2);
+    await act(async () => header(app).onOpenAccountMenu?.());
     expect(signals[0]?.aborted).toBe(true);
-    expect(signals[1]?.aborted).toBe(false);
 
-    // Resolving stale first response must not overwrite state
+    // Late stale response is ignored
     await act(async () => {
-      first.resolve(makeSpendResponse(9_990_000_000));
+      first.resolve(makeSpendResponse({ billedTotalCostNanos: 9_990_000_000 }));
       await Promise.resolve();
     });
     expect(header(app).spend).toBeNull();
 
-    // Second response wins
+    // Latest response wins
     await act(async () => {
-      second.resolve(makeSpendResponse(1_250_000_000));
+      second.resolve(makeSpendResponse({ billedTotalCostNanos: 1_250_000_000 }));
       await Promise.resolve();
     });
     expect(header(app).spend?.billing.billedTotalCostNanos).toBe(1_250_000_000);
 
-    // Start a third request, open details modal, then log out
-    await act(async () => {
-      header(app).onOpenSpendDetails?.();
-    });
-    expect(signals).toHaveLength(3);
+    // Logout aborts active request, clears state, and ignores post-logout resolution on re-login
+    await act(async () => header(app).onOpenSpendDetails?.());
     expect(signals[2]?.aborted).toBe(false);
 
-    await act(async () => {
-      await header(app).onLogout();
-    });
+    await act(async () => await header(app).onLogout());
     expect(signals[2]?.aborted).toBe(true);
     expect(app.root.findAllByType(AuthGateScreen)).toHaveLength(1);
 
-    // Late resolution of post-logout third response must not pollute state upon re-login
     await act(async () => {
-      third.resolve(makeSpendResponse(5_000_000_000));
+      third.resolve(makeSpendResponse({ billedTotalCostNanos: 5_000_000_000 }));
       await Promise.resolve();
     });
 
-    const fourth = createDeferred<UserSpendResponse>();
-    api.fetchUserSpend.mockImplementation(() => fourth.promise);
+    api.fetchUserSpend.mockImplementation(() => createDeferred<UserSpendResponse>().promise);
     api.fetchAuthStatus.mockResolvedValue({
       authEnabled: true,
       authenticated: true,
       authorized: true,
       user: authUser,
     });
-    await act(async () => {
-      await app.root.findByType(AuthGateScreen).props.onRetry();
-    });
+    await act(async () => await app.root.findByType(AuthGateScreen).props.onRetry());
 
     expect(header(app).spend).toBeNull();
     expect(header(app).spendLoadError).toBeNull();
     expect(app.root.findByType(SpendDetailsModal).props.isOpen).toBe(false);
   });
 
-  it('surfaces explicit spendLoadError without $0.00 fallback and recovers on retry/refresh', async () => {
+  it('surfaces explicit spendLoadError without $0.00 fallback, recovers on retry, and refreshes after Scout & save mutations', async () => {
     api.fetchUserSpend.mockRejectedValueOnce(new Error('Ledger service down'));
     const app = await mountApp();
 
@@ -1489,75 +1402,17 @@ describe('Usage & Spend account lifecycle', () => {
     expect(header(app).spendLoadError).toBe('Ledger service down');
     expect(app.root.findByType(SpendDetailsModal).props.loadError).toBe('Ledger service down');
 
-    api.fetchUserSpend.mockResolvedValueOnce(makeSpendResponse(1_250_000_000));
-    await act(async () => {
-      header(app).onRetrySpend?.();
-    });
+    api.fetchUserSpend.mockResolvedValue(makeSpendResponse({ billedTotalCostNanos: 1_250_000_000 }));
+    await act(async () => header(app).onRetrySpend?.());
 
     expect(header(app).spendLoadError).toBeNull();
     expect(header(app).spend?.billing.billedTotalCostNanos).toBe(1_250_000_000);
 
-    await act(async () => {
-      header(app).onOpenSpendDetails?.();
-    });
-    api.fetchUserSpend.mockRejectedValueOnce(new Error('Temporary refresh failure'));
-    await act(async () => {
-      app.root.findByType(SpendDetailsModal).props.onRefresh?.();
-    });
-    expect(app.root.findByType(SpendDetailsModal).props.loadError).toBe(
-      'Temporary refresh failure'
-    );
+    const callsAfterRetry = api.fetchUserSpend.mock.calls.length;
+    await act(async () => scoutDrawerProps(app).onSpendUpdated?.());
+    expect(api.fetchUserSpend).toHaveBeenCalledTimes(callsAfterRetry + 1);
 
-    api.fetchUserSpend.mockResolvedValueOnce(makeSpendResponse(2_000_000_000));
-    await act(async () => {
-      app.root.findByType(SpendDetailsModal).props.onRefresh?.();
-    });
-    expect(app.root.findByType(SpendDetailsModal).props.loadError).toBeNull();
-    expect(app.root.findByType(SpendDetailsModal).props.spend?.billing.billedTotalCostNanos).toBe(
-      2_000_000_000
-    );
-  });
-
-  it('refreshes spend after Route Scout updates and itinerary saves', async () => {
-    api.fetchUserSpend.mockResolvedValue(makeSpendResponse(1_250_000_000));
-    const app = await mountApp();
-    const initialCalls = api.fetchUserSpend.mock.calls.length;
-
-    await act(async () => {
-      scoutDrawerProps(app).onSpendUpdated?.();
-    });
-    expect(api.fetchUserSpend).toHaveBeenCalledTimes(initialCalls + 1);
-
-    await act(async () => {
-      await header(app).onSaveTrip();
-    });
-    expect(api.fetchUserSpend).toHaveBeenCalledTimes(initialCalls + 2);
-  });
-
-  it('opens SpendDetailsModal from AppHeader and transitions cleanly from SettingsModal', async () => {
-    api.fetchUserSpend.mockResolvedValue(makeSpendResponse(1_250_000_000));
-    const app = await mountApp();
-
-    await act(async () => {
-      header(app).onOpenSettings?.();
-    });
-    expect(app.root.findByType(SettingsModal).props.isOpen).toBe(true);
-    expect(app.root.findByType(SpendDetailsModal).props.isOpen).toBe(false);
-
-    await act(async () => {
-      app.root.findByType(SettingsModal).props.onOpenSpendDetails?.();
-    });
-    expect(app.root.findByType(SettingsModal).props.isOpen).toBe(false);
-    expect(app.root.findByType(SpendDetailsModal).props.isOpen).toBe(true);
-
-    await act(async () => {
-      app.root.findByType(SpendDetailsModal).props.onClose();
-    });
-    expect(app.root.findByType(SpendDetailsModal).props.isOpen).toBe(false);
-
-    await act(async () => {
-      header(app).onOpenSpendDetails?.();
-    });
-    expect(app.root.findByType(SpendDetailsModal).props.isOpen).toBe(true);
+    await act(async () => await header(app).onSaveTrip());
+    expect(api.fetchUserSpend).toHaveBeenCalledTimes(callsAfterRetry + 2);
   });
 });

@@ -341,6 +341,13 @@ function parseSseFrames(raw: string): ParsedSseEvent[] {
 }
 
 describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
+  const postScout = (port: number, path: '/api/ai/scout/chat' | '/api/ai/scout/chat/stream') =>
+    fetch(`http://127.0.0.1:${port}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(chatPayload),
+    });
+
   it('includes exact buffered turnSpend on POST /api/ai/scout/chat JSON responses', async () => {
     const fixture = await createFixture();
     vi.spyOn(fixture.scout, 'resolveModelId').mockResolvedValue('test-scout-model');
@@ -364,11 +371,7 @@ describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
     });
 
     try {
-      const response = await fetch(`http://127.0.0.1:${fixture.port}/api/ai/scout/chat`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(chatPayload),
-      });
+      const response = await postScout(fixture.port, '/api/ai/scout/chat');
 
       expect(response.status).toBe(200);
       const body = (await response.json()) as ScoutChatResponse;
@@ -418,11 +421,7 @@ describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
     });
 
     try {
-      const response = await fetch(`http://127.0.0.1:${fixture.port}/api/ai/scout/chat/stream`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(chatPayload),
-      });
+      const response = await postScout(fixture.port, '/api/ai/scout/chat/stream');
 
       expect(response.status).toBe(200);
       const events = parseSseFrames(await response.text());
@@ -474,14 +473,7 @@ describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
     });
 
     try {
-      const partialErrRes = await fetch(
-        `http://127.0.0.1:${fixture.port}/api/ai/scout/chat/stream`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(chatPayload),
-        }
-      );
+      const partialErrRes = await postScout(fixture.port, '/api/ai/scout/chat/stream');
       expect(partialErrRes.status).toBe(200);
       const partialEvents = parseSseFrames(await partialErrRes.text());
       const partialErrEvent = partialEvents.find((e) => e.event === 'error');
@@ -505,14 +497,7 @@ describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
 
       // Case 2: Immediate failure before any AI/tool call in local mode -> omit zero turnSpend
       vi.spyOn(fixture.scout, 'chatStream').mockRejectedValueOnce(new Error('Failed immediately'));
-      const emptyErrRes = await fetch(
-        `http://127.0.0.1:${fixture.port}/api/ai/scout/chat/stream`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(chatPayload),
-        }
-      );
+      const emptyErrRes = await postScout(fixture.port, '/api/ai/scout/chat/stream');
       expect(emptyErrRes.status).toBe(200);
       const emptyEvents = parseSseFrames(await emptyErrRes.text());
       const emptyErrEvent = emptyEvents.find((e) => e.event === 'error');

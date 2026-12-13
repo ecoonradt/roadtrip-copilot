@@ -104,7 +104,7 @@ roadtrip-copilot/
 │   │   └── types/             # Strict TypeScript interfaces (index, auth, routing, ai, scout, settings, spend — 0 any types)
 │   ├── src/                   # React frontend
 │   │   ├── App.tsx            # Main application layout, auth gate & state coordinator
-│   │   ├── test-helpers/      # Shared UI test fixtures and mock harnesses (testHarness.tsx)
+│   │   ├── test-helpers/      # Shared UI test fixtures and mock harnesses (testHarness.tsx, spendFixtures.ts)
 │   │   ├── integration-tests/ # Cross-component React workflow tests (mounted App state cascades)
 │   │   ├── components/        # AppHeader, AccountMenu, AuthGateScreen, DayTabBar, RouteSelectorModal, SettingsModal, SpendDetailsModal, MapCanvas, TimelineSidebar, SearchBar, EditWaypointModal, ExportModal, RouteScoutDrawer, InlineEdit
 │   │   ├── engine/            # cascade.ts (math cascade), googleMapsUrl.ts (chunking), export.ts (V2 JSON), itineraryParser.ts (multi-day import), sampleTrip.ts (in-code sample route factory)
