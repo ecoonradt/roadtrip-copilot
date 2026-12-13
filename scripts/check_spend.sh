@@ -161,34 +161,44 @@ read_dotenv_var() {
   '
 }
 
-resolve_safe_email() {
-  local raw_email="$1"
-  local compiled_js="$ROOT_DIR/route-builder/dist-server/services/itineraryStorageService.js"
-  local source_ts="$ROOT_DIR/route-builder/server/services/itineraryStorageService.ts"
-  local tsx_bin="$ROOT_DIR/route-builder/node_modules/.bin/tsx"
-  local helper='
-    import("node:url")
-      .then(({ pathToFileURL }) => import(pathToFileURL(process.env.ITINERARY_MOD_PATH).href))
-      .then((mod) => {
-        if (typeof mod.sanitizeEmailForObjectKey !== "function") {
-          throw new Error("sanitizeEmailForObjectKey export not found");
-        }
-        process.stdout.write(mod.sanitizeEmailForObjectKey(process.env.CHECK_SPEND_RAW_EMAIL || ""));
-      })
-      .catch((err) => {
-        console.error(err instanceof Error ? err.message : String(err));
-        process.exit(1);
-      });
-  '
+USER_STORE_COMPILED="$ROOT_DIR/route-builder/dist-server/services/userJsonStore.js"
+SPEND_LEDGER_COMPILED="$ROOT_DIR/route-builder/dist-server/services/spendLedger.js"
+USER_STORE_TS="$ROOT_DIR/route-builder/server/services/userJsonStore.ts"
+SPEND_LEDGER_TS="$ROOT_DIR/route-builder/server/services/spendLedger.ts"
+TSX_BIN="$ROOT_DIR/route-builder/node_modules/.bin/tsx"
 
-  if [ -f "$compiled_js" ]; then
-    ITINERARY_MOD_PATH="$compiled_js" CHECK_SPEND_RAW_EMAIL="$raw_email" node --input-type=module -e "$helper"
-  elif [ -x "$tsx_bin" ] && [ -f "$source_ts" ]; then
-    ITINERARY_MOD_PATH="$source_ts" CHECK_SPEND_RAW_EMAIL="$raw_email" "$tsx_bin" -e "$helper"
+run_server_js() {
+  local script="$1"
+  if [ -f "$USER_STORE_COMPILED" ] && [ -f "$SPEND_LEDGER_COMPILED" ]; then
+    CHECK_SPEND_USER_STORE_MOD="$USER_STORE_COMPILED" \
+    CHECK_SPEND_LEDGER_MOD="$SPEND_LEDGER_COMPILED" \
+    node --input-type=module -e "$script"
+  elif [ -x "$TSX_BIN" ] && [ -f "$USER_STORE_TS" ] && [ -f "$SPEND_LEDGER_TS" ]; then
+    CHECK_SPEND_USER_STORE_MOD="$USER_STORE_TS" \
+    CHECK_SPEND_LEDGER_MOD="$SPEND_LEDGER_TS" \
+    "$TSX_BIN" -e "$script"
   else
-    echo "Error: Neither compiled dist-server nor route-builder tsx runtime found to invoke sanitizeEmailForObjectKey." >&2
+    echo "Error: Neither compiled dist-server nor route-builder tsx runtime found for userJsonStore and spendLedger." >&2
     exit 1
   fi
+}
+
+resolve_safe_email() {
+  local raw_email="$1"
+  local helper='
+    (async () => {
+      const { pathToFileURL } = await import("node:url");
+      const mod = await import(pathToFileURL(process.env.CHECK_SPEND_USER_STORE_MOD).href);
+      if (typeof mod.sanitizeEmailForObjectKey !== "function") {
+        throw new Error("sanitizeEmailForObjectKey export not found");
+      }
+      process.stdout.write(mod.sanitizeEmailForObjectKey(process.env.CHECK_SPEND_RAW_EMAIL || ""));
+    })().catch((err) => {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    });
+  '
+  CHECK_SPEND_RAW_EMAIL="$raw_email" run_server_js "$helper"
 }
 
 if [ "$EMAIL_EXPLICIT" = "true" ]; then
@@ -276,7 +286,7 @@ else
 
   if [ "$S3_EXIT" -eq 0 ]; then
     LEDGER_FILE="$S3_TARGET"
-  elif grep -qE "NoSuchKey|\(404\)|Not Found" "$S3_ERR"; then
+  elif ! grep -q "NoSuchBucket" "$S3_ERR" && grep -qE "NoSuchKey|\(404\)|Not Found" "$S3_ERR"; then
     LEDGER_EXISTS="false"
   else
     cat "$S3_ERR" >&2
@@ -291,23 +301,24 @@ if [ "$SHOW_AWS_BILL" = "true" ]; then
   if [ -z "$BILL_MONTH" ]; then
     BILL_MONTH="$(node -e 'process.stdout.write(new Date().toISOString().slice(0, 7));')"
   fi
-  BILL_RANGE="$(CHECK_SPEND_BILL_MONTH="$BILL_MONTH" node -e '
-    const target = process.env.CHECK_SPEND_BILL_MONTH || "";
-    const [yStr, mStr] = target.split("-");
-    const year = Number(yStr);
-    const month = Number(mStr);
-    const nextYear = month === 12 ? year + 1 : year;
-    const nextMonth = month === 12 ? 1 : month + 1;
-    const start = `${yStr}-${mStr}-01`;
-    const end = `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-01`;
-    process.stdout.write(JSON.stringify({ start, end }));
-  ')"
-  BILL_START="$(CHECK_SPEND_BILL_RANGE="$BILL_RANGE" node -e 'process.stdout.write(JSON.parse(process.env.CHECK_SPEND_BILL_RANGE).start);')"
-  BILL_END="$(CHECK_SPEND_BILL_RANGE="$BILL_RANGE" node -e 'process.stdout.write(JSON.parse(process.env.CHECK_SPEND_BILL_RANGE).end);')"
+  IFS=$'\t' read -r BILL_START BILL_END < <(
+    CHECK_SPEND_BILL_MONTH="$BILL_MONTH" node -e '
+      const target = process.env.CHECK_SPEND_BILL_MONTH || "";
+      const [yStr, mStr] = target.split("-");
+      const year = Number(yStr);
+      const month = Number(mStr);
+      const nextYear = month === 12 ? year + 1 : year;
+      const nextMonth = month === 12 ? 1 : month + 1;
+      const start = `${yStr}-${mStr}-01`;
+      const end = `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-01`;
+      process.stdout.write(`${start}\t${end}\n`);
+    '
+  )
 
   CE_OUT="$TMP_DIR/ce.json"
   CE_ERR="$TMP_DIR/ce.err"
   set +e
+  # AWS Cost Explorer is a global billing endpoint hosted exclusively in us-east-1; app resources remain in $REGION.
   aws ce get-cost-and-usage \
     --region us-east-1 \
     --time-period "Start=${BILL_START},End=${BILL_END}" \
@@ -326,6 +337,9 @@ fi
 AWS_METRICS_JSON=""
 if [ "$SHOW_AWS_METRICS" = "true" ]; then
   METRICS_ERR="$TMP_DIR/metrics.err"
+  if [ -z "$BUCKET" ]; then
+    BUCKET="${S3_STORAGE_BUCKET:-$(read_dotenv_var S3_STORAGE_BUCKET)}"
+  fi
   if [ -z "$BUCKET" ]; then
     set +e
     BUCKET="$(aws cloudformation describe-stacks \
@@ -363,13 +377,13 @@ if [ "$SHOW_AWS_METRICS" = "true" ]; then
   LAMBDA_INV_JSON="{}"
   LAMBDA_DUR_JSON="{}"
   if [ -n "$LAMBDA_NAME" ]; then
-    CW_WINDOW="$(node -e '
-      const end = new Date();
-      const start = new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
-      process.stdout.write(JSON.stringify({ start: start.toISOString(), end: end.toISOString() }));
-    ')"
-    CW_START="$(CHECK_SPEND_CW_WINDOW="$CW_WINDOW" node -e 'process.stdout.write(JSON.parse(process.env.CHECK_SPEND_CW_WINDOW).start);')"
-    CW_END="$(CHECK_SPEND_CW_WINDOW="$CW_WINDOW" node -e 'process.stdout.write(JSON.parse(process.env.CHECK_SPEND_CW_WINDOW).end);')"
+    IFS=$'\t' read -r CW_START CW_END < <(
+      node -e '
+        const end = new Date();
+        const start = new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
+        process.stdout.write(`${start.toISOString()}\t${end.toISOString()}\n`);
+      '
+    )
 
     set +e
     LAMBDA_INV_JSON="$(aws cloudwatch get-metric-statistics \
@@ -432,7 +446,15 @@ if [ "$SHOW_AWS_METRICS" = "true" ]; then
   fi
 
   ECR_NAMES_LIST="$(CHECK_SPEND_ECR_REPOS="$ECR_REPOS_JSON" node -e '
-    const repos = JSON.parse(process.env.CHECK_SPEND_ECR_REPOS || "{}").repositories || [];
+    let parsed;
+    try {
+      parsed = JSON.parse(process.env.CHECK_SPEND_ECR_REPOS || "{}");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`Error: Invalid JSON returned by AWS CLI (ecr describe-repositories): ${msg}`);
+      process.exit(1);
+    }
+    const repos = parsed.repositories || [];
     for (const r of repos) {
       if (r && r.repositoryName) {
         console.log(String(r.repositoryName));
@@ -462,7 +484,15 @@ if [ "$SHOW_AWS_METRICS" = "true" ]; then
       const fs = require("node:fs");
       const file = process.env.CHECK_SPEND_ECR_DETAILS_FILE;
       const list = JSON.parse(fs.readFileSync(file, "utf8"));
-      const details = JSON.parse(process.env.CHECK_SPEND_ECR_IMAGES || "{}").imageDetails || [];
+      let parsedImages;
+      try {
+        parsedImages = JSON.parse(process.env.CHECK_SPEND_ECR_IMAGES || "{}");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`Error: Invalid JSON returned by AWS CLI (ecr describe-images): ${msg}`);
+        process.exit(1);
+      }
+      const details = parsedImages.imageDetails || [];
       const totalBytes = details.reduce(
         (acc, item) => acc + (typeof item.imageSizeInBytes === "number" ? item.imageSizeInBytes : 0),
         0
@@ -486,12 +516,21 @@ if [ "$SHOW_AWS_METRICS" = "true" ]; then
     CHECK_SPEND_ECR_DETAILS_FILE="$ECR_DETAILS_FILE" \
     node -e '
       const fs = require("node:fs");
+      function parseCliJson(raw, label) {
+        try {
+          return JSON.parse(raw);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.error(`Error: Invalid JSON returned by AWS CLI (${label}): ${msg}`);
+          process.exit(1);
+        }
+      }
       const ecrRepositories = JSON.parse(fs.readFileSync(process.env.CHECK_SPEND_ECR_DETAILS_FILE, "utf8"));
       process.stdout.write(JSON.stringify({
         region: process.env.CHECK_SPEND_REGION_VAL || "",
         lambdaFunctionName: process.env.CHECK_SPEND_LAMBDA_NAME || null,
-        lambdaInvocations7d: JSON.parse(process.env.CHECK_SPEND_LAMBDA_INV || "{}"),
-        lambdaDurationMs7d: JSON.parse(process.env.CHECK_SPEND_LAMBDA_DUR || "{}"),
+        lambdaInvocations7d: parseCliJson(process.env.CHECK_SPEND_LAMBDA_INV || "{}", "cloudwatch Invocations"),
+        lambdaDurationMs7d: parseCliJson(process.env.CHECK_SPEND_LAMBDA_DUR || "{}", "cloudwatch Duration"),
         s3Bucket: process.env.CHECK_SPEND_S3_BUCKET || null,
         s3Summary: process.env.CHECK_SPEND_S3_SUMMARY || "",
         ecrRepositories,
@@ -512,259 +551,205 @@ export CHECK_SPEND_AWS_BILL="$AWS_BILL_JSON"
 export CHECK_SPEND_AWS_METRICS="$AWS_METRICS_JSON"
 export CHECK_SPEND_REGION="$REGION"
 
-node -e '
-const fs = require("node:fs");
-
-function emptyBucket() {
-  return {
-    turns: 0,
-    aiCalls: 0,
-    unmeteredAiCalls: 0,
-    stalePricedAiCalls: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadInputTokens: 0,
-    cacheWriteInputTokens: 0,
-    googlePlacesCalls: 0,
-    braveSearchCalls: 0,
-    lambdaDurationMs: 0,
-    lambdaRequests: 0,
-    s3GetOrHeadOps: 0,
-    s3PutOrListOps: 0,
-    s3DeleteOps: 0,
-    cloudFrontRequests: 0,
-    cloudFrontEgressBytes: 0,
-    aiCostNanos: 0,
-    toolCostNanos: 0,
-    infraCostNanos: 0,
-    totalCostNanos: 0,
-    aiCostUsd: "0.000000000",
-    toolCostUsd: "0.000000000",
-    infraCostUsd: "0.000000000",
-    totalCostUsd: "0.000000000",
-  };
-}
-
-function emptyLedger(email) {
-  return {
-    schemaVersion: 1,
-    userEmail: email,
-    updatedAt: "",
-    totals: emptyBucket(),
-    byMonth: {},
-    byDay: {},
-    byModel: {},
-    byOperation: {},
-    recentTurns: [],
-  };
-}
-
-function assertValidLedger(data, source) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new Error(`Spend ledger at ${source} is not a JSON object.`);
+RENDER_SCRIPT='
+(async () => {
+  const fs = await import("node:fs");
+  const { pathToFileURL } = await import("node:url");
+  const ledgerMod = await import(pathToFileURL(process.env.CHECK_SPEND_LEDGER_MOD).href);
+  const { createEmptyUserSpendLedger, parseStoredLedger } = ledgerMod;
+  if (typeof createEmptyUserSpendLedger !== "function" || typeof parseStoredLedger !== "function") {
+    throw new Error("createEmptyUserSpendLedger or parseStoredLedger export not found");
   }
-  if (data.schemaVersion !== 1) {
-    throw new Error(`Spend ledger at ${source} has unsupported schemaVersion: ${String(data.schemaVersion)}`);
-  }
-  if (!data.totals || typeof data.totals !== "object" || Array.isArray(data.totals)) {
-    throw new Error(`Spend ledger at ${source} is missing totals.`);
-  }
-  for (const field of ["turns", "aiCalls", "totalCostNanos"]) {
-    if (typeof data.totals[field] !== "number" || !Number.isFinite(data.totals[field])) {
-      throw new Error(`Spend ledger at ${source} has invalid totals.${field}.`);
+
+  function parseAwsCliJson(raw, label) {
+    try {
+      return JSON.parse(raw);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Invalid JSON returned by AWS CLI (${label}): ${msg}`);
     }
   }
-  for (const field of ["byMonth", "byDay", "byModel", "byOperation"]) {
-    if (!data[field] || typeof data[field] !== "object" || Array.isArray(data[field])) {
-      throw new Error(`Spend ledger at ${source} has invalid ${field} map.`);
+
+  function toUtcMonth(timestamp) {
+    const ms = Date.parse(String(timestamp || ""));
+    if (Number.isNaN(ms)) {
+      return "";
     }
+    return new Date(ms).toISOString().slice(0, 7);
   }
-  if (!Array.isArray(data.recentTurns)) {
-    throw new Error(`Spend ledger at ${source} has invalid recentTurns array.`);
+
+  function formatBucketSummary(label, b) {
+    return `${label}: $${b.totalCostUsd} (AI $${b.aiCostUsd}, Tools $${b.toolCostUsd}, AWS $${b.infraCostUsd}) | turns=${b.turns} ai=${b.aiCalls} places=${b.googlePlacesCalls} brave=${b.braveSearchCalls}`;
   }
-}
 
-function toUtcMonth(timestamp) {
-  const ms = Date.parse(String(timestamp || ""));
-  if (Number.isNaN(ms)) {
-    return "";
-  }
-  return new Date(ms).toISOString().slice(0, 7);
-}
+  const mode = process.env.CHECK_SPEND_MODE;
+  const email = process.env.CHECK_SPEND_EMAIL;
+  const source = process.env.CHECK_SPEND_SOURCE;
+  const exists = process.env.CHECK_SPEND_EXISTS === "true";
+  const filePath = process.env.CHECK_SPEND_FILE;
+  const asJson = process.env.CHECK_SPEND_JSON === "true";
+  const monthFilter = process.env.CHECK_SPEND_MONTH || "";
+  const billMonth = process.env.CHECK_SPEND_BILL_MONTH || "";
+  const billRaw = process.env.CHECK_SPEND_AWS_BILL || "";
+  const metricsRaw = process.env.CHECK_SPEND_AWS_METRICS || "";
 
-function formatBucketSummary(label, b) {
-  return `${label}: $${b.totalCostUsd} (AI $${b.aiCostUsd}, Tools $${b.toolCostUsd}, AWS $${b.infraCostUsd}) | turns=${b.turns} ai=${b.aiCalls} places=${b.googlePlacesCalls} brave=${b.braveSearchCalls}`;
-}
-
-const mode = process.env.CHECK_SPEND_MODE;
-const email = process.env.CHECK_SPEND_EMAIL;
-const source = process.env.CHECK_SPEND_SOURCE;
-const exists = process.env.CHECK_SPEND_EXISTS === "true";
-const filePath = process.env.CHECK_SPEND_FILE;
-const asJson = process.env.CHECK_SPEND_JSON === "true";
-const monthFilter = process.env.CHECK_SPEND_MONTH || "";
-const billMonth = process.env.CHECK_SPEND_BILL_MONTH || "";
-const billRaw = process.env.CHECK_SPEND_AWS_BILL || "";
-const metricsRaw = process.env.CHECK_SPEND_AWS_METRICS || "";
-
-let ledger;
-if (!exists) {
-  ledger = emptyLedger(email);
-} else {
-  const raw = fs.readFileSync(filePath, "utf8");
-  try {
-    ledger = JSON.parse(raw);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`Error: Corrupt spend ledger JSON at ${source}: ${msg}`);
-    process.exit(1);
-  }
-  try {
-    assertValidLedger(ledger, source);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`Error: ${msg}`);
-    process.exit(1);
-  }
-}
-
-const billObj = billRaw ? JSON.parse(billRaw) : null;
-const metricsObj = metricsRaw ? JSON.parse(metricsRaw) : null;
-
-if (asJson) {
-  if (!billObj && !metricsObj) {
-    console.log(JSON.stringify(ledger, null, 2));
+  let ledger;
+  if (!exists) {
+    ledger = createEmptyUserSpendLedger(email);
   } else {
-    console.log(
-      JSON.stringify(
-        {
-          ledger,
-          ...(billObj ? { awsBill: billObj, billMonth } : {}),
-          ...(metricsObj ? { awsMetrics: metricsObj } : {}),
-        },
-        null,
-        2
-      )
-    );
-  }
-  process.exit(0);
-}
-
-const t = ledger.totals;
-console.log("Roadtrip Co-Pilot Spend Ledger");
-console.log(`User:    ${ledger.userEmail}`);
-console.log(`Mode:    ${mode} (${source}${exists ? "" : " - not yet created, initialized empty"})`);
-console.log(`Updated: ${ledger.updatedAt || "never"}`);
-console.log("");
-console.log("Totals:");
-console.log(`  Total Spend:     $${t.totalCostUsd} (${t.totalCostNanos} nanos)`);
-console.log(`  AI Spend:        $${t.aiCostUsd} (calls=${t.aiCalls}, unmetered=${t.unmeteredAiCalls}, stale=${t.stalePricedAiCalls}, in=${t.inputTokens}, out=${t.outputTokens}, cacheRead=${t.cacheReadInputTokens})`);
-console.log(`  Tool Spend:      $${t.toolCostUsd} (places=${t.googlePlacesCalls}, brave=${t.braveSearchCalls})`);
-console.log(`  AWS Infra List:  $${t.infraCostUsd} (lambda=${t.lambdaRequests} req / ${t.lambdaDurationMs}ms, s3=${t.s3GetOrHeadOps} get/${t.s3PutOrListOps} put/${t.s3DeleteOps} del, cf=${t.cloudFrontRequests} req / ${t.cloudFrontEgressBytes} bytes)`);
-console.log(`  Turns:           ${t.turns}`);
-
-const monthEntries = Object.entries(ledger.byMonth)
-  .filter(([m]) => !monthFilter || m === monthFilter)
-  .sort(([a], [b]) => b.localeCompare(a));
-console.log("");
-console.log(monthFilter ? `Monthly (${monthFilter}):` : "Monthly:");
-if (monthEntries.length === 0) {
-  console.log("  (none)");
-} else {
-  for (const [m, bucket] of monthEntries) {
-    console.log(`  ${formatBucketSummary(m, bucket)}`);
-  }
-}
-
-const dayEntries = Object.entries(ledger.byDay)
-  .filter(([d]) => !monthFilter || d.startsWith(`${monthFilter}-`))
-  .sort(([a], [b]) => b.localeCompare(a))
-  .slice(0, 14);
-console.log("");
-console.log("Daily (latest up to 14 days):");
-if (dayEntries.length === 0) {
-  console.log("  (none)");
-} else {
-  for (const [d, bucket] of dayEntries) {
-    console.log(`  ${formatBucketSummary(d, bucket)}`);
-  }
-}
-
-const modelEntries = Object.entries(ledger.byModel).sort(([a], [b]) => a.localeCompare(b));
-console.log("");
-console.log("By Model:");
-if (modelEntries.length === 0) {
-  console.log("  (none)");
-} else {
-  for (const [model, bucket] of modelEntries) {
-    console.log(`  ${formatBucketSummary(model, bucket)}`);
-  }
-}
-
-const opEntries = Object.entries(ledger.byOperation).sort(([a], [b]) => a.localeCompare(b));
-console.log("");
-console.log("By Operation:");
-if (opEntries.length === 0) {
-  console.log("  (none)");
-} else {
-  for (const [op, bucket] of opEntries) {
-    console.log(`  ${formatBucketSummary(op, bucket)}`);
-  }
-}
-
-const recent = ledger.recentTurns
-  .filter((turn) => !monthFilter || toUtcMonth(turn.timestamp) === monthFilter)
-  .slice(0, 10);
-console.log("");
-console.log("Recent Turns (latest up to 10):");
-if (recent.length === 0) {
-  console.log("  (none)");
-} else {
-  for (const turn of recent) {
-    const envTag = turn.infra && turn.infra.lambdaRequests > 0 ? "cloud" : "local";
-    const modelTag = turn.modelId ? ` model=${turn.providerId ? `${turn.providerId}:` : ""}${turn.modelId}` : "";
-    console.log(`  ${turn.timestamp} [${envTag}] ${turn.operation} status=${turn.status} total=$${turn.totalCostUsd} aiCalls=${turn.aiCalls}${modelTag}`);
-  }
-}
-
-if (billObj) {
-  const results = Array.isArray(billObj.ResultsByTime) ? billObj.ResultsByTime : [];
-  const period = results[0];
-  const unblended = period?.Total?.UnblendedCost;
-  const netUnblended = period?.Total?.NetUnblendedCost;
-  const start = period?.TimePeriod?.Start || "";
-  const end = period?.TimePeriod?.End || "";
-  const monthInfraUsd = (ledger.byMonth[billMonth] && ledger.byMonth[billMonth].infraCostUsd) || "0.000000000";
-  console.log("");
-  console.log(`AWS Cost Explorer (${start} to ${end}):`);
-  console.log(`  UnblendedCost (Gross):          ${unblended ? `${unblended.Amount} ${unblended.Unit}` : "unavailable"}`);
-  console.log(`  NetUnblendedCost (Net):         ${netUnblended ? `${netUnblended.Amount} ${netUnblended.Unit}` : "unavailable"}`);
-  console.log(`  Ledger AWS List (${billMonth}):      $${monthInfraUsd}`);
-  console.log(`  Ledger AWS List (Lifetime):     $${t.infraCostUsd}`);
-}
-
-if (metricsObj) {
-  const sumDatapoints = (metric) => {
-    const pts = Array.isArray(metric?.Datapoints) ? metric.Datapoints : [];
-    return pts.reduce((acc, p) => acc + (typeof p.Sum === "number" ? p.Sum : 0), 0);
-  };
-  console.log("");
-  console.log(`AWS Diagnostics (${metricsObj.region}):`);
-  console.log(`  Lambda Function:          ${metricsObj.lambdaFunctionName || "not resolved"}`);
-  console.log(`  Lambda 7d Invocations:    ${sumDatapoints(metricsObj.lambdaInvocations7d)}`);
-  console.log(`  Lambda 7d Duration (ms):  ${Math.round(sumDatapoints(metricsObj.lambdaDurationMs7d))}`);
-  console.log(`  S3 AppData Bucket:        ${metricsObj.s3Bucket || "not resolved"}`);
-  if (metricsObj.s3Summary) {
-    for (const line of metricsObj.s3Summary.split(/\r?\n/).filter(Boolean)) {
-      console.log(`    ${line.trim()}`);
+    const raw = fs.readFileSync(filePath, "utf8");
+    try {
+      ledger = parseStoredLedger(raw, email);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`Error: Corrupt spend ledger at ${source}: ${msg}`);
+      process.exit(1);
     }
   }
-  const ecrSummary =
-    metricsObj.ecrRepositories.length > 0
-      ? metricsObj.ecrRepositories
-          .map((r) => `${r.name} (${r.imageCount} images, ${(r.totalBytes / (1024 * 1024)).toFixed(2)} MiB)`)
-          .join(", ")
-      : "(none - Lambda uses zip packaging)";
-  console.log(`  ECR Repositories:         ${ecrSummary}`);
-}
+
+  const billObj = billRaw ? parseAwsCliJson(billRaw, "ce get-cost-and-usage") : null;
+  const metricsObj = metricsRaw ? parseAwsCliJson(metricsRaw, "aws diagnostics") : null;
+
+  if (asJson) {
+    if (!billObj && !metricsObj) {
+      console.log(JSON.stringify(ledger, null, 2));
+    } else {
+      console.log(
+        JSON.stringify(
+          {
+            ledger,
+            ...(billObj ? { awsBill: billObj, billMonth } : {}),
+            ...(metricsObj ? { awsMetrics: metricsObj } : {}),
+          },
+          null,
+          2
+        )
+      );
+    }
+    process.exit(0);
+  }
+
+  const t = ledger.totals;
+  console.log("Roadtrip Co-Pilot Spend Ledger");
+  console.log(`User:    ${ledger.userEmail}`);
+  console.log(`Mode:    ${mode} (${source}${exists ? "" : " - not yet created, initialized empty"})`);
+  console.log(`Updated: ${ledger.updatedAt || "never"}`);
+  console.log("");
+  console.log("Totals:");
+  console.log(`  Total Spend:     $${t.totalCostUsd} (${t.totalCostNanos} nanos)`);
+  console.log(`  AI Spend:        $${t.aiCostUsd} (calls=${t.aiCalls}, unmetered=${t.unmeteredAiCalls}, stale=${t.stalePricedAiCalls}, in=${t.inputTokens}, out=${t.outputTokens}, cacheRead=${t.cacheReadInputTokens}, cacheWrite=${t.cacheWriteInputTokens})`);
+  console.log(`  Tool Spend:      $${t.toolCostUsd} (places=${t.googlePlacesCalls}, brave=${t.braveSearchCalls})`);
+  console.log(`  AWS Infra List:  $${t.infraCostUsd} (lambda=${t.lambdaRequests} req / ${t.lambdaDurationMs}ms, s3=${t.s3GetOrHeadOps} get/${t.s3PutOrListOps} put/${t.s3DeleteOps} del, cf=${t.cloudFrontRequests} req / ${t.cloudFrontEgressBytes} bytes)`);
+  console.log(`  Turns:           ${t.turns}`);
+
+  const monthEntries = Object.entries(ledger.byMonth)
+    .filter(([m]) => !monthFilter || m === monthFilter)
+    .sort(([a], [b]) => b.localeCompare(a));
+  console.log("");
+  console.log(monthFilter ? `Monthly (${monthFilter}):` : "Monthly:");
+  if (monthEntries.length === 0) {
+    console.log("  (none)");
+  } else {
+    for (const [m, bucket] of monthEntries) {
+      console.log(`  ${formatBucketSummary(m, bucket)}`);
+    }
+  }
+
+  const dayEntries = Object.entries(ledger.byDay)
+    .filter(([d]) => !monthFilter || d.startsWith(`${monthFilter}-`))
+    .sort(([a], [b]) => b.localeCompare(a))
+    .slice(0, 14);
+  console.log("");
+  console.log("Daily (latest up to 14 days):");
+  if (dayEntries.length === 0) {
+    console.log("  (none)");
+  } else {
+    for (const [d, bucket] of dayEntries) {
+      console.log(`  ${formatBucketSummary(d, bucket)}`);
+    }
+  }
+
+  const modelEntries = Object.entries(ledger.byModel).sort(([a], [b]) => a.localeCompare(b));
+  console.log("");
+  console.log("By Model:");
+  if (modelEntries.length === 0) {
+    console.log("  (none)");
+  } else {
+    for (const [model, bucket] of modelEntries) {
+      console.log(`  ${formatBucketSummary(model, bucket)}`);
+    }
+  }
+
+  const opEntries = Object.entries(ledger.byOperation).sort(([a], [b]) => a.localeCompare(b));
+  console.log("");
+  console.log("By Operation:");
+  if (opEntries.length === 0) {
+    console.log("  (none)");
+  } else {
+    for (const [op, bucket] of opEntries) {
+      console.log(`  ${formatBucketSummary(op, bucket)}`);
+    }
+  }
+
+  const recent = ledger.recentTurns
+    .filter((turn) => !monthFilter || toUtcMonth(turn.timestamp) === monthFilter)
+    .slice(0, 10);
+  console.log("");
+  console.log("Recent Turns (latest up to 10):");
+  if (recent.length === 0) {
+    console.log("  (none)");
+  } else {
+    for (const turn of recent) {
+      const envTag = turn.infra && turn.infra.lambdaRequests > 0 ? "cloud" : "local";
+      const modelTag = turn.modelId ? ` model=${turn.providerId ? `${turn.providerId}:` : ""}${turn.modelId}` : "";
+      console.log(`  ${turn.timestamp} [${envTag}] ${turn.operation} status=${turn.status} total=$${turn.totalCostUsd} aiCalls=${turn.aiCalls}${modelTag}`);
+    }
+  }
+
+  if (billObj) {
+    const results = Array.isArray(billObj.ResultsByTime) ? billObj.ResultsByTime : [];
+    const period = results[0];
+    const unblended = period?.Total?.UnblendedCost;
+    const netUnblended = period?.Total?.NetUnblendedCost;
+    const start = period?.TimePeriod?.Start || "";
+    const end = period?.TimePeriod?.End || "";
+    const monthInfraUsd = (ledger.byMonth[billMonth] && ledger.byMonth[billMonth].infraCostUsd) || "0.000000000";
+    console.log("");
+    console.log(`AWS Cost Explorer (${start} to ${end}):`);
+    console.log(`  UnblendedCost (Gross):          ${unblended ? `${unblended.Amount} ${unblended.Unit}` : "unavailable"}`);
+    console.log(`  NetUnblendedCost (Net):         ${netUnblended ? `${netUnblended.Amount} ${netUnblended.Unit}` : "unavailable"}`);
+    console.log(`  Ledger AWS List (${billMonth}):      $${monthInfraUsd}`);
+    console.log(`  Ledger AWS List (Lifetime):     $${t.infraCostUsd}`);
+  }
+
+  if (metricsObj) {
+    const sumDatapoints = (metric) => {
+      const pts = Array.isArray(metric?.Datapoints) ? metric.Datapoints : [];
+      return pts.reduce((acc, p) => acc + (typeof p.Sum === "number" ? p.Sum : 0), 0);
+    };
+    console.log("");
+    console.log(`AWS Diagnostics (${metricsObj.region}):`);
+    console.log(`  Lambda Function:          ${metricsObj.lambdaFunctionName || "not resolved"}`);
+    console.log(`  Lambda 7d Invocations:    ${sumDatapoints(metricsObj.lambdaInvocations7d)}`);
+    console.log(`  Lambda 7d Duration (ms):  ${Math.round(sumDatapoints(metricsObj.lambdaDurationMs7d))}`);
+    console.log(`  S3 AppData Bucket:        ${metricsObj.s3Bucket || "not resolved"}`);
+    if (metricsObj.s3Summary) {
+      for (const line of metricsObj.s3Summary.split(/\r?\n/).filter(Boolean)) {
+        console.log(`    ${line.trim()}`);
+      }
+    }
+    const ecrSummary =
+      metricsObj.ecrRepositories.length > 0
+        ? metricsObj.ecrRepositories
+            .map((r) => `${r.name} (${r.imageCount} images, ${(r.totalBytes / (1024 * 1024)).toFixed(2)} MiB)`)
+            .join(", ")
+        : "(none - Lambda uses zip packaging)";
+    console.log(`  ECR Repositories:         ${ecrSummary}`);
+  }
+})().catch((err) => {
+  console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});
 '
+
+run_server_js "$RENDER_SCRIPT"
