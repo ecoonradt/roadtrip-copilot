@@ -12,8 +12,6 @@ import {
   SpendLedgerService,
   LocalSpendLedgerService,
   S3SpendLedgerService,
-  BUCKET_NUMERIC_FIELDS,
-  BUCKET_USD_FIELDS,
   createEmptySpendBreakdownBucket,
   createEmptyUserSpendLedger,
   LockTimeoutError,
@@ -391,11 +389,34 @@ describe('SpendLedgerService', () => {
     it('rejects every corrupt numeric and USD field in a stored bucket with SpendConfigError', async () => {
       const service = new LocalSpendLedgerService({ spendDir: tempDir });
       const filePath = service.getFilePath('fields@example.com');
+      const templateBucket = createEmptySpendBreakdownBucket();
+      let numericCount = 0;
+      let usdCount = 0;
 
-      for (const field of BUCKET_NUMERIC_FIELDS) {
-        for (const badValue of [-1, 1.5, '1']) {
+      for (const [field, defaultValue] of Object.entries(templateBucket)) {
+        if (typeof defaultValue === 'number') {
+          numericCount += 1;
+          for (const badValue of [-1, 1.5, '1']) {
+            const ledger = createEmptyUserSpendLedger('fields@example.com');
+            const corruptTotals: Record<string, unknown> = { ...ledger.totals, [field]: badValue };
+            await fs.writeFile(
+              filePath,
+              JSON.stringify({ ...ledger, totals: corruptTotals }),
+              'utf-8'
+            );
+            await expect(
+              service.getLedger('fields@example.com'),
+              `getLedger should reject ${field}=${String(badValue)}`
+            ).rejects.toBeInstanceOf(SpendConfigError);
+            await expect(
+              service.recordTurn('fields@example.com', makeTurn({ turnId: `bad-${field}` })),
+              `recordTurn should reject ${field}=${String(badValue)}`
+            ).rejects.toBeInstanceOf(SpendConfigError);
+          }
+        } else if (typeof defaultValue === 'string') {
+          usdCount += 1;
           const ledger = createEmptyUserSpendLedger('fields@example.com');
-          const corruptTotals: Record<string, unknown> = { ...ledger.totals, [field]: badValue };
+          const corruptTotals: Record<string, unknown> = { ...ledger.totals, [field]: 123 };
           await fs.writeFile(
             filePath,
             JSON.stringify({ ...ledger, totals: corruptTotals }),
@@ -403,32 +424,19 @@ describe('SpendLedgerService', () => {
           );
           await expect(
             service.getLedger('fields@example.com'),
-            `getLedger should reject ${field}=${String(badValue)}`
+            `getLedger should reject non-string ${field}`
           ).rejects.toBeInstanceOf(SpendConfigError);
           await expect(
             service.recordTurn('fields@example.com', makeTurn({ turnId: `bad-${field}` })),
-            `recordTurn should reject ${field}=${String(badValue)}`
+            `recordTurn should reject non-string ${field}`
           ).rejects.toBeInstanceOf(SpendConfigError);
+        } else {
+          throw new Error(`Unexpected bucket field type for "${field}": ${typeof defaultValue}`);
         }
       }
 
-      for (const field of BUCKET_USD_FIELDS) {
-        const ledger = createEmptyUserSpendLedger('fields@example.com');
-        const corruptTotals: Record<string, unknown> = { ...ledger.totals, [field]: 123 };
-        await fs.writeFile(
-          filePath,
-          JSON.stringify({ ...ledger, totals: corruptTotals }),
-          'utf-8'
-        );
-        await expect(
-          service.getLedger('fields@example.com'),
-          `getLedger should reject non-string ${field}`
-        ).rejects.toBeInstanceOf(SpendConfigError);
-        await expect(
-          service.recordTurn('fields@example.com', makeTurn({ turnId: `bad-${field}` })),
-          `recordTurn should reject non-string ${field}`
-        ).rejects.toBeInstanceOf(SpendConfigError);
-      }
+      expect(numericCount).toBe(21);
+      expect(usdCount).toBe(4);
     });
 
     it('rejects stored ledgers whose userEmail mismatches the owner key in both local and S3 modes without overwriting', async () => {
