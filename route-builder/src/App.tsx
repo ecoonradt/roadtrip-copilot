@@ -9,6 +9,7 @@ import { ExportModal } from './components/ExportModal';
 import { RouteScoutDrawer } from './components/RouteScoutDrawer';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { SettingsModal, type SettingsModalSavePayload } from './components/SettingsModal';
+import { SpendDetailsModal } from './components/SpendDetailsModal';
 import {
   fetchRoute,
   fetchItinerary,
@@ -19,6 +20,7 @@ import {
   logoutAuth,
   fetchUserSettings,
   saveUserSettings,
+  fetchUserSpend,
   ApiError,
 } from './services/api';
 import type { Waypoint, WaypointType, RouteResponse, GeocodeResult } from './types/routing';
@@ -26,6 +28,7 @@ import type { AuthStatusResponse } from './types/auth';
 import type { ScoutScope, ScoutSuggestion } from './types/scout';
 import type { AiModelOption } from './types/ai';
 import type { UserSettings } from './types/settings';
+import type { UserSpendResponse } from './types/spend';
 import {
   calculateTimelineCascade,
   calculateBackwardSchedule,
@@ -139,6 +142,14 @@ export function App() {
   const [scoutModelOverride, setScoutModelOverride] = useState<string | null>(null);
   const aiSeqRef = useRef<number>(0);
   const settingsSeqRef = useRef<number>(0);
+
+  // Per-user account spend state
+  const [isSpendModalOpen, setIsSpendModalOpen] = useState(false);
+  const [userSpend, setUserSpend] = useState<UserSpendResponse | null>(null);
+  const [isLoadingSpend, setIsLoadingSpend] = useState(false);
+  const [spendLoadError, setSpendLoadError] = useState<string | null>(null);
+  const spendSeqRef = useRef<number>(0);
+  const spendAbortRef = useRef<AbortController | null>(null);
 
   const effectiveEnabledModelIds = useMemo(() => {
     if (aiModels.length === 0) return [];
@@ -459,11 +470,57 @@ export function App() {
     authStatus && (!authStatus.authEnabled || (authStatus.authenticated && authStatus.authorized))
   );
 
+  const loadUserSpend = useCallback(async () => {
+    if (!isAuthAuthorized) return;
+    const seq = ++spendSeqRef.current;
+    spendAbortRef.current?.abort();
+    const controller = new AbortController();
+    spendAbortRef.current = controller;
+    setIsLoadingSpend(true);
+    try {
+      const spend = await fetchUserSpend(controller.signal);
+      if (seq === spendSeqRef.current) {
+        setSpendLoadError(null);
+        setUserSpend(spend);
+      }
+    } catch (err: unknown) {
+      if ((err instanceof DOMException || err instanceof Error) && err.name === 'AbortError') {
+        return;
+      }
+      if (seq === spendSeqRef.current) {
+        setSpendLoadError(
+          err instanceof Error ? err.message : 'Unable to load your usage and spend.'
+        );
+      }
+    } finally {
+      if (seq === spendSeqRef.current) {
+        setIsLoadingSpend(false);
+        if (spendAbortRef.current === controller) {
+          spendAbortRef.current = null;
+        }
+      }
+    }
+  }, [isAuthAuthorized]);
+
+  const handleOpenSpendDetails = useCallback(() => {
+    setIsSpendModalOpen(true);
+    void loadUserSpend();
+  }, [loadUserSpend]);
+
+  useEffect(() => {
+    return () => {
+      spendSeqRef.current += 1;
+      spendAbortRef.current?.abort();
+      spendAbortRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     if (isAuthAuthorized) {
       void loadUserSettings();
+      void loadUserSpend();
     }
-  }, [isAuthAuthorized, loadUserSettings]);
+  }, [isAuthAuthorized, loadUserSettings, loadUserSpend]);
 
   const handleLogout = useCallback(async () => {
     const seq = authSeqRef.current;
@@ -473,8 +530,15 @@ export function App() {
       invalidateAuthCheck();
       aiSeqRef.current += 1;
       settingsSeqRef.current += 1;
+      spendSeqRef.current += 1;
+      spendAbortRef.current?.abort();
+      spendAbortRef.current = null;
       setIsConnecting(false);
       setIsSettingsOpen(false);
+      setIsSpendModalOpen(false);
+      setUserSpend(null);
+      setIsLoadingSpend(false);
+      setSpendLoadError(null);
       setUserSettings(null);
       setSettingsLoaded(false);
       setIsLoadingSettings(false);
@@ -1163,14 +1227,18 @@ export function App() {
     if (!savedDefaultCopywriterModelId || !isEligible) return;
 
     const startedRevision = tripRevisionRef.current;
-    const { title } = await generateDayTitle(
-      day.dayNumber,
-      day.waypoints.map((w) => ({ name: w.name, type: w.type })),
-      { modelId: savedDefaultCopywriterModelId }
-    );
-    if (startedRevision !== tripRevisionRef.current) return;
-    handleRenameDay(index, title);
-  }, [trip.days, handleRenameDay, savedDefaultCopywriterModelId, copywriterEligibleModels]);
+    try {
+      const { title } = await generateDayTitle(
+        day.dayNumber,
+        day.waypoints.map((w) => ({ name: w.name, type: w.type })),
+        { modelId: savedDefaultCopywriterModelId }
+      );
+      if (startedRevision !== tripRevisionRef.current) return;
+      handleRenameDay(index, title);
+    } finally {
+      void loadUserSpend();
+    }
+  }, [trip.days, handleRenameDay, savedDefaultCopywriterModelId, copywriterEligibleModels, loadUserSpend]);
 
   const handleSetBaseDate = useCallback((newDate: string) => {
     invalidatePendingInitialLoad();
@@ -1480,8 +1548,9 @@ export function App() {
       if (activeSaveCountRef.current === 0) {
         setIsSaving(false);
       }
+      void loadUserSpend();
     }
-  }, [getSynchronizedTrip, trip]);
+  }, [getSynchronizedTrip, trip, loadUserSpend]);
 
   // Dirty state tracking (indicates unsaved changes)
   const isDirty = useMemo(() => {
@@ -1612,6 +1681,12 @@ export function App() {
         authUser={authStatus.user}
         onLogout={handleLogout}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        spend={userSpend}
+        isLoadingSpend={isLoadingSpend}
+        spendLoadError={spendLoadError}
+        onRetrySpend={() => void loadUserSpend()}
+        onOpenSpendDetails={handleOpenSpendDetails}
+        onOpenAccountMenu={() => void loadUserSpend()}
       />
 
       {/* Multi-Day Leg Switcher Bar (Visible for multi-day itineraries) */}
@@ -1656,6 +1731,7 @@ export function App() {
           aiModels={visibleAiModels}
           selectedModelId={savedDefaultCopywriterModelId}
           onOpenSettings={() => setIsSettingsOpen(true)}
+          onSpendUpdated={() => void loadUserSpend()}
         />
 
         {/* Interactive Map Area */}
@@ -1708,6 +1784,8 @@ export function App() {
           defaultModelId={savedDefaultScoutModelId}
           onSelectModel={handleSelectScoutModel}
           onOpenSettings={() => setIsSettingsOpen(true)}
+          onSpendUpdated={() => void loadUserSpend()}
+          onOpenSpendDetails={handleOpenSpendDetails}
         />
       </div>
 
@@ -1756,6 +1834,21 @@ export function App() {
         isLoading={isAuthAuthorized && (!settingsLoaded || isLoadingSettings)}
         loadError={settingsLoadError}
         onRetryLoad={() => void loadUserSettings()}
+        onOpenSpendDetails={() => {
+          setIsSettingsOpen(false);
+          handleOpenSpendDetails();
+        }}
+      />
+
+      {/* Usage & Spend Details Modal */}
+      <SpendDetailsModal
+        isOpen={isSpendModalOpen}
+        onClose={() => setIsSpendModalOpen(false)}
+        spend={userSpend}
+        models={aiModels}
+        isLoading={isLoadingSpend}
+        loadError={spendLoadError}
+        onRefresh={() => void loadUserSpend()}
       />
     </div>
   );

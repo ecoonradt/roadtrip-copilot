@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyRecoveryFactorNanos,
   calculateEgressCostNanos,
   calculateGbSecondCostNanos,
   calculatePerMillionRateCostNanos,
   calculatePerUnitCostNanos,
+  calculateSpendBillingSummary,
+  DEFAULT_SPEND_RECOVERY_FACTOR,
   formatUsd,
   parseDecimalUsdStringToNanos,
   roundHalfUpDivide,
   SpendConfigError,
   SpendValueError,
   toSafeNumberNanos,
+  validateRecoveryFactor,
 } from './spendMath.js';
 
 const GLOBAL_RATE_ENV_NAMES = [
@@ -77,11 +81,42 @@ describe('spend math', () => {
     }
   });
 
+  it('applies recovery factor with exact BigInt half-up arithmetic and computes billing summaries', () => {
+    expect(DEFAULT_SPEND_RECOVERY_FACTOR).toBe('1.25');
+    expect(validateRecoveryFactor('01.25')).toBe('1.25');
+    expect(validateRecoveryFactor('1.0')).toBe('1.0');
+    expect(validateRecoveryFactor('1')).toBe('1');
+    expect(applyRecoveryFactorNanos(0, '1.25')).toBe(0);
+    expect(applyRecoveryFactorNanos(1, '1.5')).toBe(2);
+    expect(applyRecoveryFactorNanos(2, '1.25')).toBe(3);
+    expect(applyRecoveryFactorNanos(420_000, '1.25')).toBe(525_000);
+    expect(applyRecoveryFactorNanos(1_000_000_000, '1.0')).toBe(1_000_000_000);
+
+    expect(calculateSpendBillingSummary(420_000, '1.25')).toEqual({
+      recoveryFactor: '1.25',
+      rawTotalCostNanos: 420_000,
+      rawTotalCostUsd: '0.000420000',
+      bufferCostNanos: 105_000,
+      bufferCostUsd: '0.000105000',
+      billedTotalCostNanos: 525_000,
+      billedTotalCostUsd: '0.000525000',
+    });
+
+    expect(() => applyRecoveryFactorNanos(-1, '1.25')).toThrow(SpendValueError);
+    expect(() => applyRecoveryFactorNanos(1.5, '1.25')).toThrow(SpendValueError);
+    expect(() => applyRecoveryFactorNanos(Number.MAX_SAFE_INTEGER, '1.25')).toThrow(SpendConfigError);
+
+    for (const invalidFactor of ['', '   ', 'abc', '-1', '0', '0.99', '0.9999999999', '1.1234567890']) {
+      expect(() => validateRecoveryFactor(invalidFactor)).toThrow(SpendConfigError);
+    }
+  });
+
   it('loads default global service list rates from a clean environment', async () => {
     const saved = { ...process.env };
     try {
       const cleanEnv: NodeJS.ProcessEnv = { ...saved };
       for (const name of GLOBAL_RATE_ENV_NAMES) delete cleanEnv[name];
+      delete cleanEnv.SPEND_RECOVERY_FACTOR;
       process.env = cleanEnv;
       vi.resetModules();
       const configured = await import('./spendMath.js');
@@ -96,6 +131,7 @@ describe('spend math', () => {
         s3DeleteCostNanos: 0,
         cloudFrontRequestCostNanos: 1_000,
         cloudFrontEgressPerGiBCostNanos: 85_000_000,
+        recoveryFactor: '1.25',
       });
     } finally {
       process.env = saved;
@@ -103,7 +139,7 @@ describe('spend math', () => {
     }
   });
 
-  it('validates every configurable environment rate', async () => {
+  it('validates every configurable environment rate and SPEND_RECOVERY_FACTOR', async () => {
     const saved = { ...process.env };
     try {
       for (const name of GLOBAL_RATE_ENV_NAMES) for (const invalid of ['abc', '', '-1']) {
@@ -111,10 +147,20 @@ describe('spend math', () => {
         vi.resetModules();
         await expect(import('./spendMath.js')).rejects.toThrow(new RegExp(name));
       }
-      process.env = { ...saved, GOOGLE_PLACES_COST_USD: '0.05' };
+      for (const invalidFactor of ['', '   ', 'abc', '-1', '0', '0.99', '1.1234567890']) {
+        process.env = { ...saved, SPEND_RECOVERY_FACTOR: invalidFactor };
+        vi.resetModules();
+        await expect(import('./spendMath.js')).rejects.toThrow(/SPEND_RECOVERY_FACTOR/);
+      }
+      process.env = {
+        ...saved,
+        GOOGLE_PLACES_COST_USD: '0.05',
+        SPEND_RECOVERY_FACTOR: '1.4',
+      };
       vi.resetModules();
       const configured = await import('./spendMath.js');
       expect(configured.GLOBAL_SERVICE_PRICING.googlePlacesCostNanos).toBe(50_000_000);
+      expect(configured.GLOBAL_SERVICE_PRICING.recoveryFactor).toBe('1.4');
     } finally { process.env = saved; vi.resetModules(); }
   });
 });

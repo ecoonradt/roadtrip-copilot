@@ -36,11 +36,18 @@ import type {
   ScoutChatRequest,
 } from '../types/scout';
 import type { AiModelOption } from '../types/ai';
+import type { ScoutSessionSpend } from '../types/spend';
 import type { ParsedTrip, ParsedDay } from '../engine/itineraryParser';
 import type { Waypoint, WaypointType } from '../types/routing';
 import type { ScheduledStop } from '../engine/types';
 import type { ScoutPreviewPin } from './MapCanvas';
 import { chatWithScoutStream, fetchScoutQuickPrompts } from '../services/api';
+import {
+  accumulateScoutSessionSpend,
+  formatCount,
+  formatRecoveryBufferPercent,
+  formatSpendUsdFromNanos,
+} from '../utils/spendFormat';
 
 export interface RouteScoutDrawerProps {
   isOpen: boolean;
@@ -64,6 +71,8 @@ export interface RouteScoutDrawerProps {
   onSelectModel?: (modelId: string) => void;
   onOpenSettings?: () => void;
   itineraryId?: string;
+  onSpendUpdated?: () => void;
+  onOpenSpendDetails?: () => void;
 }
 
 const DEFAULT_DRAWER_WIDTH = 400;
@@ -292,6 +301,8 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
   onSelectModel,
   onOpenSettings,
   itineraryId,
+  onSpendUpdated,
+  onOpenSpendDetails,
 }) => {
   // Drawer width with localStorage persistence
   const [drawerWidth, setDrawerWidth] = useState<number>(() => {
@@ -324,6 +335,9 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
 
   // Multi-turn conversations keyed by itinerary and scope (`<itinerary>:<scope>`)
   const [conversations, setConversations] = useState<Record<string, ScoutMessage[]>>({});
+  const [sessionSpendByConv, setSessionSpendByConv] = useState<
+    Record<string, ScoutSessionSpend>
+  >({});
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [activeAssistantMsgId, setActiveAssistantMsgId] = useState<string | null>(null);
@@ -430,6 +444,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
       lastItineraryIdRef.current = currentItineraryId;
       cancelActiveTurn();
       setConversations({});
+      setSessionSpendByConv({});
       setErrorMessage(null);
       setAddedSuggestionIds(new Set());
       setUpdatedSuggestionIds(new Set());
@@ -874,6 +889,13 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
           activeTurnRef.current = null;
           setActiveAssistantMsgId(null);
           const finalResp = event.data;
+          const turnSpend = finalResp.turnSpend;
+          if (turnSpend) {
+            setSessionSpendByConv((prev) => ({
+              ...prev,
+              [targetConvKey]: accumulateScoutSessionSpend(prev[targetConvKey], turnSpend),
+            }));
+          }
           setConversations((prev) => {
             const list = prev[targetConvKey] || [];
             return {
@@ -895,10 +917,21 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
               ),
             };
           });
+        } else if (event.event === 'error') {
+          const turnSpend = event.data.turnSpend;
+          if (turnSpend) {
+            setSessionSpendByConv((prev) => ({
+              ...prev,
+              [targetConvKey]: accumulateScoutSessionSpend(prev[targetConvKey], turnSpend),
+            }));
+          }
         }
       },
       abortController.signal
     );
+      if (seq === streamSeqRef.current && currentItineraryId === startedItineraryId) {
+        onSpendUpdated?.();
+      }
     } catch (err: unknown) {
       if (seq !== streamSeqRef.current || currentItineraryId !== startedItineraryId) return;
       activeTurnRef.current = null;
@@ -906,6 +939,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
       if (err instanceof DOMException && err.name === 'AbortError') return;
       const msg = err instanceof Error ? err.message : 'Route Scout request failed';
       setErrorMessage(msg);
+      onSpendUpdated?.();
       // Remove empty assistant message if it failed before receiving content or suggestions
       setConversations((prev) => {
         const list = prev[targetConvKey] || [];
@@ -940,6 +974,12 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
       ...prev,
       [conversationKey]: [],
     }));
+    setSessionSpendByConv((prev) => {
+      if (!(conversationKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[conversationKey];
+      return next;
+    });
     setErrorMessage(null);
   };
 
@@ -1051,6 +1091,47 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
       ? waypoints.find((w) => w.id === scope.waypointId)
       : null;
 
+  const currentSessionSpend = sessionSpendByConv[conversationKey];
+  const sessionSpendUsd = formatSpendUsdFromNanos(
+    currentSessionSpend?.billedTotalCostNanos ?? 0
+  );
+  const sessionBufferPct = currentSessionSpend
+    ? formatRecoveryBufferPercent(currentSessionSpend.recoveryFactor)
+    : null;
+  const sessionTooltipParts = currentSessionSpend
+    ? [
+        `Session spend: ${sessionSpendUsd} (${currentSessionSpend.turns} ${
+          currentSessionSpend.turns === 1 ? 'turn' : 'turns'
+        })`,
+        `AI: ${formatSpendUsdFromNanos(currentSessionSpend.aiCostNanos)}`,
+        `Tools: ${formatSpendUsdFromNanos(currentSessionSpend.toolCostNanos)}`,
+        ...(currentSessionSpend.infraCostNanos > 0
+          ? [`Cloud infra: ${formatSpendUsdFromNanos(currentSessionSpend.infraCostNanos)}`]
+          : []),
+        ...(sessionBufferPct && sessionBufferPct !== '0%'
+          ? [
+              `Overhead buffer (+${sessionBufferPct}): ${formatSpendUsdFromNanos(
+                currentSessionSpend.bufferCostNanos
+              )}`,
+            ]
+          : []),
+        `Tokens: ${formatCount(currentSessionSpend.inputTokens)} in / ${formatCount(
+          currentSessionSpend.outputTokens
+        )} out`,
+        ...(currentSessionSpend.unmeteredAiCalls > 0
+          ? [
+              `${currentSessionSpend.unmeteredAiCalls} interrupted AI ${
+                currentSessionSpend.unmeteredAiCalls === 1 ? 'call' : 'calls'
+              } may be under-reported`,
+            ]
+          : []),
+      ]
+    : ['No Route Scout spend in this session yet'];
+  if (onOpenSpendDetails) {
+    sessionTooltipParts.push('Click for Usage & Spend details');
+  }
+  const sessionSpendTooltip = sessionTooltipParts.join(' · ');
+
   return (
     <aside
       style={{ width: `${drawerWidth}px` }}
@@ -1085,7 +1166,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
 
           {/* Action Buttons: Clear Chat & Close */}
           <div className="flex items-center gap-1">
-            {currentMessages.length > 0 && (
+            {(currentMessages.length > 0 || Boolean(currentSessionSpend)) && (
               <button
                 onClick={handleClearChat}
                 className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
@@ -1723,8 +1804,46 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
             )}
           </button>
         </form>
-        <div className="mt-1.5 text-[11px] text-slate-500 text-center">
-          Press Enter to send &bull; Suggestions can be previewed or added in 1-click
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>Enter to send</span>
+          {onOpenSpendDetails ? (
+            <button
+              type="button"
+              onClick={onOpenSpendDetails}
+              title={sessionSpendTooltip}
+              aria-label={`Route Scout session spend: ${sessionSpendUsd}`}
+              className={`inline-flex items-center gap-1 font-mono transition-colors cursor-pointer hover:text-cyan-300 focus-visible:outline-none focus-visible:underline ${
+                currentSessionSpend ? 'text-slate-300' : 'text-slate-500'
+              }`}
+            >
+              <span>Session: {sessionSpendUsd}</span>
+              {currentSessionSpend && currentSessionSpend.unmeteredAiCalls > 0 && (
+                <span
+                  className="text-amber-400 font-semibold"
+                  aria-label="Includes interrupted AI request"
+                >
+                  *
+                </span>
+              )}
+            </button>
+          ) : (
+            <span
+              title={sessionSpendTooltip}
+              className={`inline-flex items-center gap-1 font-mono ${
+                currentSessionSpend ? 'text-slate-300' : 'text-slate-500'
+              }`}
+            >
+              <span>Session: {sessionSpendUsd}</span>
+              {currentSessionSpend && currentSessionSpend.unmeteredAiCalls > 0 && (
+                <span
+                  className="text-amber-400 font-semibold"
+                  aria-label="Includes interrupted AI request"
+                >
+                  *
+                </span>
+              )}
+            </span>
+          )}
         </div>
       </div>
     </aside>

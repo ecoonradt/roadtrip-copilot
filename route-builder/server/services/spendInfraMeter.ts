@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import {
+  calculateSpendBillingSummary,
   formatUsd,
   GLOBAL_SERVICE_PRICING,
   roundHalfUpDivide,
@@ -22,6 +23,7 @@ import type {
   SpendTurnContext,
   SpendTurnRecord,
   ToolUsageEvent,
+  TurnSpendSnapshot,
   TurnStatus,
 } from '../types/spend.js';
 
@@ -340,6 +342,37 @@ export class ActiveSpendTurnContext implements SpendTurnContext {
       infraCostNanos,
       totalCostNanos,
       totalCostUsd: formatUsd(totalCostNanos),
+    };
+  }
+
+  public snapshotTurnSpend(recoveryFactor?: string): TurnSpendSnapshot {
+    const infra = this.snapshotInfra();
+    const aiCostNanos = toSafeNumberNanos(this.aiCostNanosBig);
+    const toolCostNanos = toSafeNumberNanos(this.toolCostNanosBig);
+    const infraCostNanos = infra.costNanos;
+    const rawTotalCostNanos = toSafeNumberNanos(
+      BigInt(aiCostNanos) + BigInt(toolCostNanos) + BigInt(infraCostNanos)
+    );
+    const billing = calculateSpendBillingSummary(
+      rawTotalCostNanos,
+      recoveryFactor ?? this.pricing.recoveryFactor
+    );
+
+    return {
+      aiCostNanos,
+      toolCostNanos,
+      infraCostNanos,
+      rawTotalCostNanos,
+      bufferCostNanos: billing.bufferCostNanos,
+      billedTotalCostNanos: billing.billedTotalCostNanos,
+      billedTotalCostUsd: billing.billedTotalCostUsd,
+      recoveryFactor: billing.recoveryFactor,
+      aiCalls: this.aiCalls,
+      unmeteredAiCalls: this.unmeteredAiCalls,
+      googlePlacesCalls: this.googlePlacesCalls,
+      braveSearchCalls: this.braveSearchCalls,
+      inputTokens: this.inputTokens,
+      outputTokens: this.outputTokens,
     };
   }
 

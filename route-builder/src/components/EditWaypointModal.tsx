@@ -52,6 +52,7 @@ export interface EditWaypointModalProps {
   selectedModelId?: string;
   onSelectModel?: (modelId: string) => void;
   onOpenSettings?: () => void;
+  onSpendUpdated?: () => void;
 }
 
 /**
@@ -123,6 +124,7 @@ export const EditWaypointModal: React.FC<EditWaypointModalProps> = ({
   selectedModelId,
   onSelectModel,
   onOpenSettings,
+  onSpendUpdated,
 }) => {
   const [activeTab, setActiveTab] = useState<'details' | 'alert'>(initialTab);
 
@@ -288,6 +290,7 @@ export const EditWaypointModal: React.FC<EditWaypointModalProps> = ({
       if (seq === genSeqRef.current) {
         setIsLoading(false);
       }
+      onSpendUpdated?.();
     }
   };
 

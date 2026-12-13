@@ -44,6 +44,7 @@ interface TimelineSidebarProps {
   selectedModelId?: string;
   onSelectModel?: (modelId: string) => void;
   onOpenSettings?: () => void;
+  onSpendUpdated?: () => void;
 }
 
 const STOP_TYPE_OPTIONS: Array<{ value: WaypointType; label: string }> = [
@@ -80,6 +81,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
   selectedModelId,
   onSelectModel,
   onOpenSettings,
+  onSpendUpdated,
 }) => {
   // Resizable sidebar width with localStorage persistence
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -218,6 +220,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
     setBatchError(null);
     const modelSuffix = selectedCopywriterModel ? ` with ${selectedCopywriterModel.name}` : '';
     setBatchProgress(`Generating alerts for ${waypoints.length} stops${modelSuffix}...`);
+    let didInvokeBatch = false;
 
     try {
       const eligibleStops = cascadeResult.stops.filter((stop) => stop.type !== 'stop');
@@ -244,6 +247,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
         };
       });
 
+      didInvokeBatch = true;
       const batchResult = await generateBatchCopilotAlerts(contexts, {
         modelId: selectedModelId,
       });
@@ -275,6 +279,9 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
       setBatchError(msg);
     } finally {
       setIsBatchGenerating(false);
+      if (didInvokeBatch) {
+        onSpendUpdated?.();
+      }
     }
   };
 
@@ -1100,6 +1107,7 @@ export const TimelineSidebar: React.FC<TimelineSidebarProps> = ({
           selectedModelId={selectedModelId}
           onSelectModel={onSelectModel}
           onOpenSettings={onOpenSettings}
+          onSpendUpdated={onSpendUpdated}
         />
       )}
     </aside>

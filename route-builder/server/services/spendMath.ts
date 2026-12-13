@@ -1,4 +1,6 @@
-import { NANOS_PER_USD } from '../types/spend.js';
+import { NANOS_PER_USD, type SpendBillingSummary } from '../types/spend.js';
+
+export const DEFAULT_SPEND_RECOVERY_FACTOR = '1.25';
 
 /**
  * Configuration error: a list rate or environment override is missing or
@@ -64,10 +66,74 @@ export function formatUsd(nanos: number): string {
 }
 
 function countToBigInt(value: number, name: string): bigint {
-  if (!Number.isInteger(value) || value < 0) {
-    throw new SpendValueError(`${name} must be a non-negative integer: ${value}`);
+  if (!Number.isInteger(value) || value < 0 || !Number.isSafeInteger(value)) {
+    throw new SpendValueError(`${name} must be a non-negative safe integer: ${value}`);
   }
   return BigInt(value);
+}
+
+interface ParsedRecoveryFactor {
+  normalized: string;
+  numerator: bigint;
+  denominator: bigint;
+}
+
+function parseRecoveryFactorDecimal(
+  value: string,
+  label = 'Recovery factor',
+): ParsedRecoveryFactor {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new SpendConfigError(`${label} must not be empty`);
+  }
+  const trimmed = value.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    throw new SpendConfigError(`${label} is invalid: ${value}`);
+  }
+  const [wholeRaw, fractionRaw = ''] = trimmed.split('.');
+  if (fractionRaw.length > 9) {
+    throw new SpendConfigError(`${label} supports at most 9 decimal places: ${value}`);
+  }
+  const denominator = 10n ** BigInt(fractionRaw.length);
+  const numerator = BigInt(wholeRaw) * denominator + (fractionRaw ? BigInt(fractionRaw) : 0n);
+  if (numerator < denominator) {
+    throw new SpendConfigError(`${label} must be >= 1.0: ${value}`);
+  }
+  const wholeNormalized = wholeRaw.replace(/^0+(?=\d)/, '');
+  const normalized = fractionRaw ? `${wholeNormalized}.${fractionRaw}` : wholeNormalized;
+  return { normalized, numerator, denominator };
+}
+
+export function validateRecoveryFactor(
+  value: string,
+  label = 'SPEND_RECOVERY_FACTOR',
+): string {
+  return parseRecoveryFactorDecimal(value, label).normalized;
+}
+
+export function applyRecoveryFactorNanos(rawNanos: number, factor?: string): number {
+  const rawBig = countToBigInt(rawNanos, 'rawNanos');
+  const activeFactor = factor !== undefined ? factor : GLOBAL_SERVICE_PRICING.recoveryFactor;
+  const { numerator, denominator } = parseRecoveryFactorDecimal(activeFactor, 'Recovery factor');
+  return toSafeNumberNanos(roundHalfUpDivide(rawBig * numerator, denominator));
+}
+
+export function calculateSpendBillingSummary(
+  rawTotalCostNanos: number,
+  factor?: string,
+): SpendBillingSummary {
+  const activeFactor = factor !== undefined ? factor : GLOBAL_SERVICE_PRICING.recoveryFactor;
+  const normalizedFactor = validateRecoveryFactor(activeFactor, 'Recovery factor');
+  const billedTotalCostNanos = applyRecoveryFactorNanos(rawTotalCostNanos, normalizedFactor);
+  const bufferCostNanos = billedTotalCostNanos - rawTotalCostNanos;
+  return {
+    recoveryFactor: normalizedFactor,
+    rawTotalCostNanos,
+    rawTotalCostUsd: formatUsd(rawTotalCostNanos),
+    bufferCostNanos,
+    bufferCostUsd: formatUsd(bufferCostNanos),
+    billedTotalCostNanos,
+    billedTotalCostUsd: formatUsd(billedTotalCostNanos),
+  };
 }
 
 export function calculatePerUnitCostNanos(count: number, perUnitUsd: string): number {
@@ -121,6 +187,7 @@ export interface GlobalServicePricingConfig {
   s3DeleteCostNanos: number;
   cloudFrontRequestCostNanos: number;
   cloudFrontEgressPerGiBCostNanos: number;
+  recoveryFactor: string;
 }
 
 function envRate(name: string, fallback: string): number {
@@ -135,6 +202,11 @@ function envRate(name: string, fallback: string): number {
   }
 }
 
+function envRecoveryFactor(name: string, fallback: string): string {
+  const value = process.env[name] ?? fallback;
+  return validateRecoveryFactor(value, name);
+}
+
 export function loadGlobalServicePricingConfig(): GlobalServicePricingConfig {
   return {
     googlePlacesCostNanos: envRate('GOOGLE_PLACES_COST_USD', '0.035'),
@@ -147,6 +219,7 @@ export function loadGlobalServicePricingConfig(): GlobalServicePricingConfig {
     s3DeleteCostNanos: 0,
     cloudFrontRequestCostNanos: envRate('CLOUDFRONT_REQUEST_USD', '0.000001'),
     cloudFrontEgressPerGiBCostNanos: envRate('CLOUDFRONT_EGRESS_GIB_USD', '0.085'),
+    recoveryFactor: envRecoveryFactor('SPEND_RECOVERY_FACTOR', DEFAULT_SPEND_RECOVERY_FACTOR),
   };
 }
 

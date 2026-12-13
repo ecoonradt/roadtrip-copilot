@@ -3,12 +3,13 @@ import { ScoutService } from '../services/scout/scoutService.js';
 import { defaultAiService } from '../services/ai/aiRegistry.js';
 import { AiService, InvalidModelError, UnknownAiProviderError } from '../services/ai/aiService.js';
 import { MalformedAiResponseError } from '../services/ai/schemaParser.js';
+import type { ActiveSpendTurnContext } from '../services/spendInfraMeter.js';
 import {
   SpendLedgerService,
   type ISpendLedgerService,
 } from '../services/spendLedgerService.js';
 import type { ScoutChatRequest, ScoutScope } from '../types/scout.js';
-import type { TurnStatus } from '../types/spend.js';
+import type { TurnSpendSnapshot, TurnStatus } from '../types/spend.js';
 
 export interface ScoutPluginOptions {
   scoutService?: ScoutService;
@@ -28,6 +29,22 @@ interface QuickPromptsQuery {
   dayNumber?: string;
   waypointId?: string;
   waypointName?: string;
+}
+
+function trySnapshotTurnSpend(
+  spendContext: ActiveSpendTurnContext | undefined,
+  logger: { warn: (obj: unknown, msg?: string) => void }
+): TurnSpendSnapshot | undefined {
+  if (!spendContext) return undefined;
+  try {
+    return spendContext.snapshotTurnSpend();
+  } catch (err: unknown) {
+    logger.warn(
+      { err, turnId: spendContext.turnId },
+      `Failed to snapshot turn spend: ${err instanceof Error ? err.message : String(err)}`
+    );
+    return undefined;
+  }
 }
 
 export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
@@ -142,8 +159,9 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
         if (isConnectionLost()) {
           return;
         }
+        const turnSpend = trySnapshotTurnSpend(spendContext, fastify.log);
         spendContext?.setManualFlush(false);
-        return reply.status(200).send(response);
+        return reply.status(200).send(turnSpend ? { ...response, turnSpend } : response);
       } catch (err: unknown) {
         if (isConnectionLost()) {
           return;
@@ -326,7 +344,15 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
       await scoutService.chatStream(
         { scope, messages, tripContext, sessionId, modelId: resolvedModelId },
         (streamEvent) => {
-          sendEvent(streamEvent.event, streamEvent.data);
+          if (streamEvent.event === 'done') {
+            const turnSpend = trySnapshotTurnSpend(spendContext, fastify.log);
+            sendEvent(
+              'done',
+              turnSpend ? { ...streamEvent.data, turnSpend } : streamEvent.data
+            );
+          } else {
+            sendEvent(streamEvent.event, streamEvent.data);
+          }
         },
         {
           apiKey,
@@ -348,7 +374,14 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
       streamFailed = true;
       const message = err instanceof Error ? err.message : 'Route Scout streaming error';
       fastify.log.error({ err }, `Route Scout stream failed: ${message}`);
-      sendEvent('error', { error: message });
+      const turnSpend = trySnapshotTurnSpend(spendContext, fastify.log);
+      const includeTurnSpend =
+        turnSpend !== undefined &&
+        (turnSpend.rawTotalCostNanos > 0 || turnSpend.aiCalls > 0);
+      sendEvent(
+        'error',
+        includeTurnSpend ? { error: message, turnSpend } : { error: message }
+      );
     } finally {
       streamClosed = true;
       clearKeepAlive();

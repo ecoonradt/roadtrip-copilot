@@ -308,3 +308,218 @@ describe('POST /api/ai/scout/chat connection lifecycle', () => {
     }
   });
 });
+
+interface ParsedSseEvent {
+  event: string;
+  data: Record<string, unknown>;
+}
+
+function parseSseFrames(raw: string): ParsedSseEvent[] {
+  const frames = raw.split('\n\n');
+  const events: ParsedSseEvent[] = [];
+  for (const frame of frames) {
+    const trimmed = frame.trim();
+    if (!trimmed) continue;
+    let eventName = '';
+    let dataLine = '';
+    for (const line of trimmed.split('\n')) {
+      if (line.startsWith(':')) continue;
+      if (line.startsWith('event:')) {
+        eventName = line.slice('event:'.length).trim();
+      } else if (line.startsWith('data:')) {
+        dataLine = line.slice('data:'.length).trim();
+      }
+    }
+    if (eventName && dataLine) {
+      events.push({
+        event: eventName,
+        data: JSON.parse(dataLine) as Record<string, unknown>,
+      });
+    }
+  }
+  return events;
+}
+
+describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
+  it('includes exact buffered turnSpend on POST /api/ai/scout/chat JSON responses', async () => {
+    const fixture = await createFixture();
+    vi.spyOn(fixture.scout, 'resolveModelId').mockResolvedValue('test-scout-model');
+    vi.spyOn(fixture.scout, 'chat').mockImplementation(async (_request, options) => {
+      options?.onUsage?.({
+        providerId: 'openrouter',
+        modelId: 'test-scout-model',
+        inputTokens: 120,
+        outputTokens: 45,
+        cacheReadInputTokens: 0,
+        cacheWriteInputTokens: 0,
+        costNanos: 400_000,
+        usageComplete: true,
+      });
+      options?.onToolUsage?.({
+        toolName: 'resolve_and_standardize_place',
+        provider: 'google_places',
+        costNanos: 35_000_000,
+      });
+      return successResponse;
+    });
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${fixture.port}/api/ai/scout/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(chatPayload),
+      });
+
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as ScoutChatResponse;
+      expect(body.turnSpend).toEqual({
+        aiCostNanos: 400_000,
+        toolCostNanos: 35_000_000,
+        infraCostNanos: 0,
+        rawTotalCostNanos: 35_400_000,
+        bufferCostNanos: 8_850_000,
+        billedTotalCostNanos: 44_250_000,
+        billedTotalCostUsd: '0.044250000',
+        recoveryFactor: '1.25',
+        aiCalls: 1,
+        unmeteredAiCalls: 0,
+        googlePlacesCalls: 1,
+        braveSearchCalls: 0,
+        inputTokens: 120,
+        outputTokens: 45,
+      });
+    } finally {
+      await teardownFixture(fixture);
+    }
+  });
+
+  it('includes buffered turnSpend on SSE done events in POST /api/ai/scout/chat/stream', async () => {
+    const fixture = await createFixture();
+    vi.spyOn(fixture.scout, 'resolveModelId').mockResolvedValue('test-scout-model');
+    vi.spyOn(fixture.scout, 'chatStream').mockImplementation(async (_request, onEvent, options) => {
+      options?.onUsage?.({
+        providerId: 'openrouter',
+        modelId: 'test-scout-model',
+        inputTokens: 300,
+        outputTokens: 90,
+        cacheReadInputTokens: 0,
+        cacheWriteInputTokens: 0,
+        costNanos: 1_000_000,
+        usageComplete: true,
+      });
+      options?.onToolUsage?.({
+        toolName: 'search_web',
+        provider: 'brave_search',
+        costNanos: 5_000_000,
+      });
+      onEvent({ event: 'delta', data: { text: 'Looking great.' } });
+      onEvent({ event: 'done', data: successResponse });
+      return successResponse;
+    });
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${fixture.port}/api/ai/scout/chat/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(chatPayload),
+      });
+
+      expect(response.status).toBe(200);
+      const events = parseSseFrames(await response.text());
+      const doneEvent = events.find((e) => e.event === 'done');
+      expect(doneEvent).toBeDefined();
+      expect(doneEvent?.data.turnSpend).toEqual({
+        aiCostNanos: 1_000_000,
+        toolCostNanos: 5_000_000,
+        infraCostNanos: 0,
+        rawTotalCostNanos: 6_000_000,
+        bufferCostNanos: 1_500_000,
+        billedTotalCostNanos: 7_500_000,
+        billedTotalCostUsd: '0.007500000',
+        recoveryFactor: '1.25',
+        aiCalls: 1,
+        unmeteredAiCalls: 0,
+        googlePlacesCalls: 0,
+        braveSearchCalls: 1,
+        inputTokens: 300,
+        outputTokens: 90,
+      });
+    } finally {
+      await teardownFixture(fixture);
+    }
+  });
+
+  it('includes turnSpend on SSE error events only when AI or tool cost/calls occurred', async () => {
+    const fixture = await createFixture();
+    vi.spyOn(fixture.scout, 'resolveModelId').mockResolvedValue('test-scout-model');
+
+    // Case 1: AI call + paid tool occurred before failure -> turnSpend included on error event
+    vi.spyOn(fixture.scout, 'chatStream').mockImplementationOnce(async (_request, _onEvent, options) => {
+      options?.onUsage?.({
+        providerId: 'openrouter',
+        modelId: 'test-scout-model',
+        inputTokens: 150,
+        outputTokens: 0,
+        cacheReadInputTokens: 0,
+        cacheWriteInputTokens: 0,
+        costNanos: 0,
+        usageComplete: false,
+      });
+      options?.onToolUsage?.({
+        toolName: 'search_web',
+        provider: 'brave_search',
+        costNanos: 5_000_000,
+      });
+      throw new Error('Upstream provider failed mid-stream');
+    });
+
+    try {
+      const partialErrRes = await fetch(
+        `http://127.0.0.1:${fixture.port}/api/ai/scout/chat/stream`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(chatPayload),
+        }
+      );
+      expect(partialErrRes.status).toBe(200);
+      const partialEvents = parseSseFrames(await partialErrRes.text());
+      const partialErrEvent = partialEvents.find((e) => e.event === 'error');
+      expect(partialErrEvent?.data.error).toBe('Upstream provider failed mid-stream');
+      expect(partialErrEvent?.data.turnSpend).toEqual({
+        aiCostNanos: 0,
+        toolCostNanos: 5_000_000,
+        infraCostNanos: 0,
+        rawTotalCostNanos: 5_000_000,
+        bufferCostNanos: 1_250_000,
+        billedTotalCostNanos: 6_250_000,
+        billedTotalCostUsd: '0.006250000',
+        recoveryFactor: '1.25',
+        aiCalls: 1,
+        unmeteredAiCalls: 1,
+        googlePlacesCalls: 0,
+        braveSearchCalls: 1,
+        inputTokens: 150,
+        outputTokens: 0,
+      });
+
+      // Case 2: Immediate failure before any AI/tool call in local mode -> omit zero turnSpend
+      vi.spyOn(fixture.scout, 'chatStream').mockRejectedValueOnce(new Error('Failed immediately'));
+      const emptyErrRes = await fetch(
+        `http://127.0.0.1:${fixture.port}/api/ai/scout/chat/stream`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(chatPayload),
+        }
+      );
+      expect(emptyErrRes.status).toBe(200);
+      const emptyEvents = parseSseFrames(await emptyErrRes.text());
+      const emptyErrEvent = emptyEvents.find((e) => e.event === 'error');
+      expect(emptyErrEvent?.data.error).toBe('Failed immediately');
+      expect(emptyErrEvent?.data.turnSpend).toBeUndefined();
+    } finally {
+      await teardownFixture(fixture);
+    }
+  });
+});

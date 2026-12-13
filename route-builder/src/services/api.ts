@@ -13,6 +13,7 @@ import type {
 } from '../types/scout';
 import type { AuthStatusResponse } from '../types/auth';
 import type { UserSettings, UserSettingsUpdate } from '../types/settings';
+import type { UserSpendResponse } from '../types/spend';
 
 export type { AiStatusResult, AiModelOption } from '../types/ai';
 
@@ -567,4 +568,21 @@ export async function saveUserSettings(update: UserSettingsUpdate): Promise<User
     throw new Error(errorData.error || `Failed to save settings (HTTP ${res.status})`);
   }
   return (await res.json()) as UserSettings;
+}
+
+export async function fetchUserSpend(signal?: AbortSignal): Promise<UserSpendResponse> {
+  const res = await fetch('/api/spend', {
+    credentials: 'same-origin',
+    signal,
+  });
+  if (!res.ok) {
+    const errorData = (await res.json().catch(() => ({ error: 'Failed to load spend' }))) as {
+      error?: string;
+      message?: string;
+    };
+    throw new Error(
+      errorData.error || errorData.message || `Failed to load spend (HTTP ${res.status})`
+    );
+  }
+  return (await res.json()) as UserSpendResponse;
 }

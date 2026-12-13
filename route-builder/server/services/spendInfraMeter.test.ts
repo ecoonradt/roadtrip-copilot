@@ -12,7 +12,7 @@ import {
   type ISpendLedgerService,
 } from './spendLedgerService.js';
 import { LockTimeoutError } from './userJsonStore.js';
-import { SpendConfigError, SpendValueError } from './spendMath.js';
+import { GLOBAL_SERVICE_PRICING, SpendConfigError, SpendValueError } from './spendMath.js';
 
 describe('spendInfraMeter', () => {
   it('maps tracked API routes to exact SpendOperation values and ignores non-tracked routes', () => {
@@ -333,6 +333,80 @@ describe('spendInfraMeter', () => {
     expect(record.infraCostNanos).toBe(0);
     expect(record.totalCostNanos).toBe(250_000);
     expect(record.totalCostUsd).toBe('0.000250000');
+  });
+
+  it('snapshots buffered turn spend non-destructively without mutating flush state or ledger records', async () => {
+    let nowMs = 1_700_000_000_000;
+    const ctx = new ActiveSpendTurnContext({
+      operation: 'scout_chat',
+      environment: 'cloud',
+      now: () => nowMs,
+      pricing: { ...GLOBAL_SERVICE_PRICING, recoveryFactor: '1.25' },
+    });
+    ctx.setEmail('driver@example.com');
+    ctx.addAiUsage({
+      providerId: 'openrouter',
+      modelId: '~google/gemini-hydrogen-latest',
+      inputTokens: 400,
+      outputTokens: 120,
+      cacheReadInputTokens: 0,
+      cacheWriteInputTokens: 0,
+      costNanos: 1_000_000,
+      usageComplete: true,
+    });
+    ctx.addAiUsage({
+      providerId: 'openrouter',
+      modelId: '~google/gemini-hydrogen-latest',
+      inputTokens: 50,
+      outputTokens: 0,
+      cacheReadInputTokens: 0,
+      cacheWriteInputTokens: 0,
+      costNanos: 0,
+      usageComplete: false,
+    });
+    ctx.addToolUsage({
+      toolName: 'resolve_and_standardize_place',
+      provider: 'google_places',
+      costNanos: 35_000_000,
+    });
+    ctx.addToolUsage({
+      toolName: 'search_web',
+      provider: 'brave_search',
+      costNanos: 5_000_000,
+    });
+    nowMs += 1000;
+
+    // 1000ms cloud Lambda compute (8_334) + 1 Lambda req (200) + 1 CF req (1_000) = 9_534 infra nanos
+    // rawTotal = 1_000_000 + 40_000_000 + 9_534 = 41_009_534
+    // 1.25x = 51_261_917.5 -> half-up 51_261_918, buffer = 10_252_384
+    const snap = ctx.snapshotTurnSpend();
+    expect(ctx.isFlushed()).toBe(false);
+    expect(snap).toEqual({
+      aiCostNanos: 1_000_000,
+      toolCostNanos: 40_000_000,
+      infraCostNanos: 9_534,
+      rawTotalCostNanos: 41_009_534,
+      bufferCostNanos: 10_252_384,
+      billedTotalCostNanos: 51_261_918,
+      billedTotalCostUsd: '0.051261918',
+      recoveryFactor: '1.25',
+      aiCalls: 2,
+      unmeteredAiCalls: 1,
+      googlePlacesCalls: 1,
+      braveSearchCalls: 1,
+      inputTokens: 450,
+      outputTokens: 120,
+    });
+
+    // Override factor also does not mutate context
+    const overrideSnap = ctx.snapshotTurnSpend('1.5');
+    expect(overrideSnap.recoveryFactor).toBe('1.5');
+    expect(overrideSnap.billedTotalCostNanos).toBe(61_514_301);
+
+    // Persisted record still captures raw list-rate totalCostNanos
+    const record = ctx.buildTurnRecord('success');
+    expect(record.totalCostNanos).toBe(41_009_534);
+    expect(record.totalCostUsd).toBe('0.041009534');
   });
 
   it('flushes at most once across concurrent or sequential callers and skips unauthenticated turns', async () => {

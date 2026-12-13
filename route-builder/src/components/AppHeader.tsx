@@ -20,6 +20,7 @@ import { InlineEdit } from './InlineEdit';
 import { AccountMenu } from './AccountMenu';
 import type { RouteResponse } from '../types/routing';
 import type { AuthUser } from '../types/auth';
+import type { UserSpendResponse } from '../types/spend';
 import type {
   TimelineCascadeResult,
   BackwardScheduleResult,
@@ -57,6 +58,12 @@ interface AppHeaderProps {
   authUser?: AuthUser | null;
   onLogout?: () => void;
   onOpenSettings?: () => void;
+  spend?: UserSpendResponse | null;
+  isLoadingSpend?: boolean;
+  spendLoadError?: string | null;
+  onRetrySpend?: () => void;
+  onOpenSpendDetails?: () => void;
+  onOpenAccountMenu?: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -89,6 +96,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   authUser = null,
   onLogout,
   onOpenSettings,
+  spend,
+  isLoadingSpend = false,
+  spendLoadError = null,
+  onRetrySpend,
+  onOpenSpendDetails,
+  onOpenAccountMenu,
 }) => {
   const [isSchedulePopoverOpen, setIsSchedulePopoverOpen] = useState(false);
   const [isMapsDropdownOpen, setIsMapsDropdownOpen] = useState(false);
@@ -555,7 +568,17 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         {/* Account details are disclosed only on demand. */}
         {authEnabled && authUser ? (
-          <AccountMenu user={authUser} onLogout={onLogout} onOpenSettings={onOpenSettings} />
+          <AccountMenu
+            user={authUser}
+            onLogout={onLogout}
+            onOpenSettings={onOpenSettings}
+            spend={spend}
+            isLoadingSpend={isLoadingSpend}
+            spendLoadError={spendLoadError}
+            onRetrySpend={onRetrySpend}
+            onOpenSpendDetails={onOpenSpendDetails}
+            onOpenMenu={onOpenAccountMenu}
+          />
         ) : onOpenSettings ? (
           <button
             type="button"

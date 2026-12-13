@@ -1,3 +1,5 @@
+import type { TurnSpendSnapshot } from './spend';
+
 export interface ScoutScope {
   type: 'day' | 'waypoint';
   dayNumber?: number;
@@ -117,6 +119,7 @@ export interface ScoutChatResponse {
   modelId?: string;
   inputTokens?: number;
   outputTokens?: number;
+  turnSpend?: TurnSpendSnapshot;
 }
 
 export type ScoutStreamEvent =
@@ -125,7 +128,7 @@ export type ScoutStreamEvent =
   | { event: 'delta'; data: { text: string; reset?: boolean } }
   | { event: 'suggestions'; data: { suggestions: ScoutSuggestion[] } }
   | { event: 'done'; data: ScoutChatResponse }
-  | { event: 'error'; data: { error: string } };
+  | { event: 'error'; data: { error: string; turnSpend?: TurnSpendSnapshot } };
 
 export interface ScoutQuickPromptsResponse {
   prompts: string[];

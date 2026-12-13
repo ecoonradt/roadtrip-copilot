@@ -230,6 +230,259 @@ const test = base.extend<BrowserOptions & { api: BrowserApi }>({
           await route.fulfill({ json: currentSettings });
           return;
         }
+        case 'GET /api/spend': {
+          const nowIso = new Date().toISOString();
+          const utcMonth = nowIso.slice(0, 7);
+          const utcDay = nowIso.slice(0, 10);
+          await route.fulfill({
+            json: {
+              schemaVersion: 1,
+              userEmail: 'driver@example.com',
+              updatedAt: nowIso,
+              totals: {
+                turns: 3,
+                aiCalls: 4,
+                unmeteredAiCalls: 0,
+                stalePricedAiCalls: 0,
+                inputTokens: 8000,
+                outputTokens: 2000,
+                cacheReadInputTokens: 500,
+                cacheWriteInputTokens: 0,
+                googlePlacesCalls: 2,
+                braveSearchCalls: 1,
+                lambdaDurationMs: 420,
+                lambdaRequests: 3,
+                s3GetOrHeadOps: 3,
+                s3PutOrListOps: 2,
+                s3DeleteOps: 0,
+                cloudFrontRequests: 3,
+                cloudFrontEgressBytes: 1024,
+                aiCostNanos: 600_000_000,
+                toolCostNanos: 300_000_000,
+                infraCostNanos: 100_000_000,
+                totalCostNanos: 1_000_000_000,
+                aiCostUsd: '0.600000',
+                toolCostUsd: '0.300000',
+                infraCostUsd: '0.100000',
+                totalCostUsd: '1.000000',
+              },
+              byMonth: {
+                [utcMonth]: {
+                  turns: 3,
+                  aiCalls: 4,
+                  unmeteredAiCalls: 0,
+                  stalePricedAiCalls: 0,
+                  inputTokens: 8000,
+                  outputTokens: 2000,
+                  cacheReadInputTokens: 500,
+                  cacheWriteInputTokens: 0,
+                  googlePlacesCalls: 2,
+                  braveSearchCalls: 1,
+                  lambdaDurationMs: 420,
+                  lambdaRequests: 3,
+                  s3GetOrHeadOps: 3,
+                  s3PutOrListOps: 2,
+                  s3DeleteOps: 0,
+                  cloudFrontRequests: 3,
+                  cloudFrontEgressBytes: 1024,
+                  aiCostNanos: 600_000_000,
+                  toolCostNanos: 300_000_000,
+                  infraCostNanos: 100_000_000,
+                  totalCostNanos: 1_000_000_000,
+                  aiCostUsd: '0.600000',
+                  toolCostUsd: '0.300000',
+                  infraCostUsd: '0.100000',
+                  totalCostUsd: '1.000000',
+                },
+              },
+              byDay: {
+                [utcDay]: {
+                  turns: 2,
+                  aiCalls: 3,
+                  unmeteredAiCalls: 0,
+                  stalePricedAiCalls: 0,
+                  inputTokens: 5000,
+                  outputTokens: 1200,
+                  cacheReadInputTokens: 500,
+                  cacheWriteInputTokens: 0,
+                  googlePlacesCalls: 2,
+                  braveSearchCalls: 1,
+                  lambdaDurationMs: 300,
+                  lambdaRequests: 2,
+                  s3GetOrHeadOps: 2,
+                  s3PutOrListOps: 1,
+                  s3DeleteOps: 0,
+                  cloudFrontRequests: 2,
+                  cloudFrontEgressBytes: 512,
+                  aiCostNanos: 400_000_000,
+                  toolCostNanos: 200_000_000,
+                  infraCostNanos: 40_000_000,
+                  totalCostNanos: 640_000_000,
+                  aiCostUsd: '0.400000',
+                  toolCostUsd: '0.200000',
+                  infraCostUsd: '0.040000',
+                  totalCostUsd: '0.640000',
+                },
+              },
+              byModel: {
+                'openrouter:google/gemini-hydrogen-latest': {
+                  turns: 2,
+                  aiCalls: 3,
+                  unmeteredAiCalls: 0,
+                  stalePricedAiCalls: 0,
+                  inputTokens: 6000,
+                  outputTokens: 1500,
+                  cacheReadInputTokens: 500,
+                  cacheWriteInputTokens: 0,
+                  googlePlacesCalls: 2,
+                  braveSearchCalls: 1,
+                  lambdaDurationMs: 300,
+                  lambdaRequests: 2,
+                  s3GetOrHeadOps: 2,
+                  s3PutOrListOps: 1,
+                  s3DeleteOps: 0,
+                  cloudFrontRequests: 2,
+                  cloudFrontEgressBytes: 512,
+                  aiCostNanos: 450_000_000,
+                  toolCostNanos: 250_000_000,
+                  infraCostNanos: 100_000_000,
+                  totalCostNanos: 800_000_000,
+                  aiCostUsd: '0.450000',
+                  toolCostUsd: '0.250000',
+                  infraCostUsd: '0.100000',
+                  totalCostUsd: '0.800000',
+                },
+                'openrouter:anthropic/claude-haiku-latest': {
+                  turns: 1,
+                  aiCalls: 1,
+                  unmeteredAiCalls: 0,
+                  stalePricedAiCalls: 0,
+                  inputTokens: 2000,
+                  outputTokens: 500,
+                  cacheReadInputTokens: 0,
+                  cacheWriteInputTokens: 0,
+                  googlePlacesCalls: 0,
+                  braveSearchCalls: 0,
+                  lambdaDurationMs: 120,
+                  lambdaRequests: 1,
+                  s3GetOrHeadOps: 1,
+                  s3PutOrListOps: 1,
+                  s3DeleteOps: 0,
+                  cloudFrontRequests: 1,
+                  cloudFrontEgressBytes: 512,
+                  aiCostNanos: 150_000_000,
+                  toolCostNanos: 50_000_000,
+                  infraCostNanos: 0,
+                  totalCostNanos: 200_000_000,
+                  aiCostUsd: '0.150000',
+                  toolCostUsd: '0.050000',
+                  infraCostUsd: '0.000000',
+                  totalCostUsd: '0.200000',
+                },
+              },
+              byOperation: {
+                scout_chat: {
+                  turns: 2,
+                  aiCalls: 3,
+                  unmeteredAiCalls: 0,
+                  stalePricedAiCalls: 0,
+                  inputTokens: 6000,
+                  outputTokens: 1500,
+                  cacheReadInputTokens: 500,
+                  cacheWriteInputTokens: 0,
+                  googlePlacesCalls: 2,
+                  braveSearchCalls: 1,
+                  lambdaDurationMs: 300,
+                  lambdaRequests: 2,
+                  s3GetOrHeadOps: 2,
+                  s3PutOrListOps: 1,
+                  s3DeleteOps: 0,
+                  cloudFrontRequests: 2,
+                  cloudFrontEgressBytes: 512,
+                  aiCostNanos: 450_000_000,
+                  toolCostNanos: 250_000_000,
+                  infraCostNanos: 100_000_000,
+                  totalCostNanos: 800_000_000,
+                  aiCostUsd: '0.450000',
+                  toolCostUsd: '0.250000',
+                  infraCostUsd: '0.100000',
+                  totalCostUsd: '0.800000',
+                },
+                copilot_alert: {
+                  turns: 1,
+                  aiCalls: 1,
+                  unmeteredAiCalls: 0,
+                  stalePricedAiCalls: 0,
+                  inputTokens: 2000,
+                  outputTokens: 500,
+                  cacheReadInputTokens: 0,
+                  cacheWriteInputTokens: 0,
+                  googlePlacesCalls: 0,
+                  braveSearchCalls: 0,
+                  lambdaDurationMs: 120,
+                  lambdaRequests: 1,
+                  s3GetOrHeadOps: 1,
+                  s3PutOrListOps: 1,
+                  s3DeleteOps: 0,
+                  cloudFrontRequests: 1,
+                  cloudFrontEgressBytes: 512,
+                  aiCostNanos: 150_000_000,
+                  toolCostNanos: 50_000_000,
+                  infraCostNanos: 0,
+                  totalCostNanos: 200_000_000,
+                  aiCostUsd: '0.150000',
+                  toolCostUsd: '0.050000',
+                  infraCostUsd: '0.000000',
+                  totalCostUsd: '0.200000',
+                },
+              },
+              recentTurns: [
+                {
+                  turnId: 'turn_e2e_1',
+                  timestamp: nowIso,
+                  operation: 'scout_chat',
+                  status: 'success',
+                  providerId: 'openrouter',
+                  modelId: 'google/gemini-hydrogen-latest',
+                  aiCalls: 2,
+                  unmeteredAiCalls: 0,
+                  stalePricedAiCalls: 0,
+                  inputTokens: 4000,
+                  outputTokens: 1000,
+                  cacheReadInputTokens: 500,
+                  cacheWriteInputTokens: 0,
+                  googlePlacesCalls: 2,
+                  braveSearchCalls: 1,
+                  infra: {
+                    lambdaDurationMs: 200,
+                    lambdaRequests: 1,
+                    s3GetOrHeadOps: 1,
+                    s3PutOrListOps: 1,
+                    s3DeleteOps: 0,
+                    cloudFrontRequests: 1,
+                    cloudFrontEgressBytes: 256,
+                    costNanos: 50_000_000,
+                  },
+                  aiCostNanos: 300_000_000,
+                  toolCostNanos: 250_000_000,
+                  infraCostNanos: 50_000_000,
+                  totalCostNanos: 600_000_000,
+                  totalCostUsd: '0.600000',
+                },
+              ],
+              billing: {
+                recoveryFactor: '1.25',
+                rawTotalCostNanos: 1_000_000_000,
+                rawTotalCostUsd: '1.000000',
+                bufferCostNanos: 250_000_000,
+                bufferCostUsd: '0.250000',
+                billedTotalCostNanos: 1_250_000_000,
+                billedTotalCostUsd: '1.250000',
+              },
+            },
+          });
+          return;
+        }
         case 'GET /api/ai/scout/quick-prompts':
           await route.fulfill({ json: { prompts: [] } });
           return;
@@ -586,6 +839,8 @@ test.describe('Account menu real keyboard and pointer behavior', () => {
       await account.focus();
       await page.keyboard.press('Enter');
       await expectAccountDetails(page);
+      await expect(panel.getByRole('button', { name: 'Total Spend', exact: true })).toBeFocused();
+      await page.keyboard.press('Tab');
       await expect(panel.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(panel.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
@@ -608,6 +863,8 @@ test.describe('Account menu real keyboard and pointer behavior', () => {
       // Do not focus the trigger again: retry must work from the focus retained through the failed request.
       await page.keyboard.press('Enter');
       await expectAccountDetails(page);
+      await expect(panel.getByRole('button', { name: 'Total Spend', exact: true })).toBeFocused();
+      await page.keyboard.press('Tab');
       await expect(panel.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(panel.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
@@ -724,3 +981,123 @@ for (const width of [768, 1024]) {
     });
   });
 }
+
+test.describe('Usage & Spend visibility acceptance tests', () => {
+  test.describe('authenticated Account popover and Usage & Spend modal', () => {
+    test.use({ viewport: { width: 1280, height: 800 }, authEnabled: true });
+
+    test('opens Usage & Spend from Account popover, navigates tabs, stays viewport-bounded, and keeps 56px header', async ({ page, api }) => {
+      await page.goto('/');
+      await expect.poll(() => api.authRequests).toBeGreaterThan(0);
+      await assertHeaderGeometry(page, 'before opening Usage & Spend');
+
+      await page.getByRole('button', { name: 'Account', exact: true }).click();
+      const accountPanel = page.getByRole('dialog', { name: 'Account', exact: true });
+      await expect(accountPanel).toBeVisible();
+
+      const totalSpendButton = accountPanel.getByRole('button', { name: 'Total Spend', exact: true });
+      await expect(totalSpendButton).toBeVisible();
+      await expect(totalSpendButton).toContainText('$1.25');
+
+      await totalSpendButton.click();
+      await expect(accountPanel).toHaveCount(0);
+
+      const spendDialog = page.getByRole('dialog', { name: 'Usage & Spend', exact: true });
+      await expect(spendDialog).toBeVisible();
+      await expect(spendDialog).toContainText('$1.25');
+      await expect(spendDialog).toContainText('Includes 25% fee & overhead buffer');
+      await expect(spendDialog).toContainText('AI Models');
+      await expect(spendDialog).toContainText('Places & Web Search');
+      await expect(spendDialog).toContainText('Cloud Infrastructure');
+      await expect(spendDialog).toContainText('Fee & Overhead Buffer (+25%)');
+
+      const dailyToggle = spendDialog.getByRole('button', { name: 'Daily (14d)', exact: true });
+      await dailyToggle.click();
+      await expect(dailyToggle).toHaveAttribute('aria-pressed', 'true');
+
+      await spendDialog.getByRole('tab', { name: 'By Model', exact: true }).click();
+      await expect(spendDialog).toContainText('Gemini Hydrogen Latest');
+      await expect(spendDialog).toContainText('Claude Haiku Latest');
+      await expect(spendDialog).not.toContainText('openrouter:');
+
+      await spendDialog.getByRole('tab', { name: 'Recent Activity', exact: true }).click();
+      await expect(spendDialog).toContainText('Route Scout');
+      await expect(spendDialog).toContainText('2 Places');
+      await expect(spendDialog).toContainText('1 Web');
+      await expect(spendDialog).toContainText('Completed');
+
+      await assertViewportBounded(spendDialog);
+
+      await page.keyboard.press('Escape');
+      await expect(spendDialog).toHaveCount(0);
+      await assertHeaderGeometry(page, 'after closing Usage & Spend modal');
+    });
+
+    test('shows explicit error and Retry recovery when GET /api/spend fails without $0.00 fallback', async ({ page, api }) => {
+      let spendRequests = 0;
+      let allowSpendSuccess = false;
+      await page.route('**/api/spend', async (route) => {
+        spendRequests += 1;
+        if (!allowSpendSuccess) {
+          await route.fulfill({
+            status: 500,
+            json: { error: 'Spend service unavailable' },
+          });
+          return;
+        }
+        await route.fallback();
+      });
+
+      await page.goto('/');
+      await expect.poll(() => api.authRequests).toBeGreaterThan(0);
+      await expect.poll(() => spendRequests).toBeGreaterThan(0);
+
+      await page.getByRole('button', { name: 'Account', exact: true }).click();
+      const accountPanel = page.getByRole('dialog', { name: 'Account', exact: true });
+      await expect(accountPanel).toBeVisible();
+      await expect(accountPanel).toContainText('Unable to load');
+      await expect(accountPanel).not.toContainText('$0.00');
+
+      const requestsBeforeRetry = spendRequests;
+      const retryButton = accountPanel.getByRole('button', { name: 'Retry loading spend', exact: true });
+      await expect(retryButton).toBeVisible();
+      allowSpendSuccess = true;
+      await retryButton.click();
+
+      await expect.poll(() => spendRequests).toBeGreaterThan(requestsBeforeRetry);
+      const recoveredButton = accountPanel.getByRole('button', { name: 'Total Spend', exact: true });
+      await expect(recoveredButton).toBeVisible();
+      await expect(recoveredButton).toContainText('$1.25');
+
+      await recoveredButton.click();
+      await expect(page.getByRole('dialog', { name: 'Usage & Spend', exact: true })).toContainText('$1.25');
+    });
+  });
+
+  test.describe('auth-disabled Settings -> Usage & Spend access', () => {
+    test.use({ viewport: { width: 1024, height: 800 }, authEnabled: false });
+
+    test('opens Usage & Spend from Settings modal and keeps 56px single-row header', async ({ page, api }) => {
+      await page.goto('/');
+      await expect.poll(() => api.authRequests).toBeGreaterThan(0);
+      await assertHeaderGeometry(page, 'auth-disabled before Usage & Spend');
+
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const settingsDialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+      await expect(settingsDialog).toBeVisible();
+
+      await settingsDialog.getByRole('button', { name: 'Usage & Spend', exact: true }).click();
+      await expect(settingsDialog).toHaveCount(0);
+
+      const spendDialog = page.getByRole('dialog', { name: 'Usage & Spend', exact: true });
+      await expect(spendDialog).toBeVisible();
+      await expect(spendDialog).toContainText('$1.25');
+      await assertViewportBounded(spendDialog);
+
+      await page.keyboard.press('Escape');
+      await expect(spendDialog).toHaveCount(0);
+      await assertHeaderGeometry(page, 'auth-disabled after closing Usage & Spend');
+    });
+  });
+});
+

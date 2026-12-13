@@ -16,6 +16,10 @@ import {
   resolveTrackedSpendOperation,
   runWithSpendTurnContext,
 } from './services/spendInfraMeter.js';
+import {
+  GLOBAL_SERVICE_PRICING,
+  validateRecoveryFactor,
+} from './services/spendMath.js';
 import { SpendLedgerService } from './services/spendLedgerService.js';
 import type { TurnStatus } from './types/spend.js';
 
@@ -58,6 +62,14 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
 
   const authService = options.authService ?? new AuthService();
   const spendLedgerService = options.spendLedgerService ?? new SpendLedgerService();
+  const resolvedRecoveryFactor =
+    options.recoveryFactor !== undefined
+      ? validateRecoveryFactor(options.recoveryFactor, 'recoveryFactor')
+      : GLOBAL_SERVICE_PRICING.recoveryFactor;
+  const spendPricing =
+    options.recoveryFactor !== undefined
+      ? { ...GLOBAL_SERVICE_PRICING, recoveryFactor: resolvedRecoveryFactor }
+      : GLOBAL_SERVICE_PRICING;
 
   // Register cookie parser
   app.register(cookie);
@@ -106,7 +118,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
       done();
       return;
     }
-    const context = new ActiveSpendTurnContext({ operation });
+    const context = new ActiveSpendTurnContext({ operation, pricing: spendPricing });
     request.spendContext = context;
     reply.raw.once('close', () => {
       if (!reply.raw.writableEnded) {
@@ -214,6 +226,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
   // Register authenticated per-user spend ledger inspection route
   app.register(spendRoutes, {
     spendLedgerService,
+    recoveryFactor: resolvedRecoveryFactor,
   });
 
   return app;
