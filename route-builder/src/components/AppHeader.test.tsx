@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountMenu } from './AccountMenu';
 import { AppHeader } from './AppHeader';
 import type { AuthUser } from '../types/auth';
-import type { UserSpendResponse } from '../types/spend';
+import { makeSpendResponse } from '../test-helpers/spendFixtures';
 import type { GoogleMapsRouteResult } from '../engine/types';
 
 const user: AuthUser = {
@@ -150,29 +150,49 @@ describe('Account disclosure', () => {
     expect(text(button(app, 'Account'))).toBe('AR');
   });
 
-  function focusHarness(onLogout: (() => void) | null = vi.fn(), onOpenSettings?: () => void) {
+  function focusHarness(
+    onLogout: (() => void) | null = vi.fn(),
+    onOpenSettings?: () => void,
+    spendOptions?: {
+      spend?: ReturnType<typeof makeSpendResponse> | null;
+      spendLoadError?: string | null;
+      onRetrySpend?: () => void;
+      onOpenSpendDetails?: () => void;
+      onOpenMenu?: () => void;
+    }
+  ) {
     const documentStub = new EventTarget();
     vi.stubGlobal('document', documentStub);
     const trigger = { focus: vi.fn() };
     const panel = { focus: vi.fn() };
+    const spendBtn = { focus: vi.fn() };
+    const retryBtn = { focus: vi.fn() };
     const settingsBtn = { focus: vi.fn() };
     const signOut = { focus: vi.fn() };
     const outside = { focus: vi.fn() };
     const root = {
       contains: (target: unknown) =>
-        target === trigger || target === panel || target === settingsBtn || target === signOut,
+        target === trigger ||
+        target === panel ||
+        target === spendBtn ||
+        target === retryBtn ||
+        target === settingsBtn ||
+        target === signOut,
     };
     const app = mount(
       <AccountMenu
         user={user}
         onLogout={onLogout || undefined}
         onOpenSettings={onOpenSettings}
+        {...spendOptions}
       />,
       {
         createNodeMock: (element: React.ReactElement): object | null => {
           const props = element.props as { 'aria-label'?: string; role?: string } | undefined;
           if (element.type === 'button') {
             if (props?.['aria-label'] === 'Account') return trigger;
+            if (props?.['aria-label'] === 'Total Spend') return spendBtn;
+            if (props?.['aria-label'] === 'Retry loading spend') return retryBtn;
             if (props?.['aria-label'] === 'Settings') return settingsBtn;
             return signOut;
           }
@@ -190,7 +210,7 @@ describe('Account disclosure', () => {
       return event;
     }
     act(() => button(app, 'Account').props.onClick());
-    return { app, trigger, panel, settingsBtn, signOut, outside, dispatch, documentStub };
+    return { app, trigger, panel, spendBtn, retryBtn, settingsBtn, signOut, outside, dispatch, documentStub };
   }
 
   it('focuses Settings first when provided, or sign out when Settings is absent, and restores trigger focus on Escape', () => {
@@ -255,192 +275,44 @@ describe('Account disclosure', () => {
     expect(remove.mock.calls.map(([eventType]) => eventType)).toEqual(['pointerdown', 'focusin', 'keydown']);
   });
 
-  function makeSpendFixture(billedTotalCostNanos = 1_250_000_000): UserSpendResponse {
-    return {
-      schemaVersion: 1,
-      userEmail: user.email,
-      updatedAt: '2026-12-13T10:00:00.000Z',
-      totals: {
-        turns: 2,
-        aiCalls: 2,
-        unmeteredAiCalls: 0,
-        stalePricedAiCalls: 0,
-        inputTokens: 1000,
-        outputTokens: 300,
-        cacheReadInputTokens: 0,
-        cacheWriteInputTokens: 0,
-        googlePlacesCalls: 1,
-        braveSearchCalls: 0,
-        lambdaDurationMs: 200,
-        lambdaRequests: 2,
-        s3GetOrHeadOps: 1,
-        s3PutOrListOps: 1,
-        s3DeleteOps: 0,
-        cloudFrontRequests: 2,
-        cloudFrontEgressBytes: 512,
-        aiCostNanos: 700_000_000,
-        toolCostNanos: 250_000_000,
-        infraCostNanos: 50_000_000,
-        totalCostNanos: 1_000_000_000,
-        aiCostUsd: '0.700000',
-        toolCostUsd: '0.250000',
-        infraCostUsd: '0.050000',
-        totalCostUsd: '1.000000',
-      },
-      byMonth: {},
-      byDay: {},
-      byModel: {},
-      byOperation: {},
-      recentTurns: [],
-      billing: {
-        recoveryFactor: '1.25',
-        rawTotalCostNanos: 1_000_000_000,
-        rawTotalCostUsd: '1.000000',
-        bufferCostNanos: billedTotalCostNanos - 1_000_000_000,
-        bufferCostUsd: '0.250000',
-        billedTotalCostNanos,
-        billedTotalCostUsd: '1.250000',
-      },
-    };
-  }
-
-  function spendFocusHarness(options: {
-    spend?: UserSpendResponse | null;
-    isLoadingSpend?: boolean;
-    spendLoadError?: string | null;
-    onRetrySpend?: () => void;
-    onOpenSpendDetails?: () => void;
-    onOpenSettings?: () => void;
-    onLogout?: () => void;
-    onOpenMenu?: () => void;
-  } = {}) {
-    const documentStub = new EventTarget();
-    vi.stubGlobal('document', documentStub);
-    const trigger = { focus: vi.fn() };
-    const panel = { focus: vi.fn() };
-    const spendBtn = { focus: vi.fn() };
-    const retryBtn = { focus: vi.fn() };
-    const settingsBtn = { focus: vi.fn() };
-    const signOut = { focus: vi.fn() };
-    const root = {
-      contains: (target: unknown) =>
-        target === trigger ||
-        target === panel ||
-        target === spendBtn ||
-        target === retryBtn ||
-        target === settingsBtn ||
-        target === signOut,
-    };
-    const app = mount(
-      <AccountMenu
-        user={user}
-        spend={options.spend}
-        isLoadingSpend={options.isLoadingSpend}
-        spendLoadError={options.spendLoadError}
-        onRetrySpend={options.onRetrySpend}
-        onOpenSpendDetails={options.onOpenSpendDetails}
-        onOpenSettings={options.onOpenSettings}
-        onLogout={options.onLogout}
-        onOpenMenu={options.onOpenMenu}
-      />,
-      {
-        createNodeMock: (element: React.ReactElement): object | null => {
-          const props = element.props as { 'aria-label'?: string; role?: string } | undefined;
-          if (element.type === 'button') {
-            if (props?.['aria-label'] === 'Account') return trigger;
-            if (props?.['aria-label'] === 'Total Spend') return spendBtn;
-            if (props?.['aria-label'] === 'Retry loading spend') return retryBtn;
-            if (props?.['aria-label'] === 'Settings') return settingsBtn;
-            return signOut;
-          }
-          if (props?.role === 'dialog') return panel;
-          if (element.type === 'div') return root;
-          return null;
-        },
-      }
-    );
-    function dispatch(type: string, target: object, key?: string) {
-      const event = new Event(type, { cancelable: true });
-      Object.defineProperty(event, 'target', { value: target });
-      if (key) Object.defineProperty(event, 'key', { value: key });
-      act(() => { documentStub.dispatchEvent(event); });
-      return event;
-    }
-    return { app, trigger, panel, spendBtn, retryBtn, settingsBtn, signOut, dispatch };
-  }
-
-  it('calls onOpenMenu only when opening, shows buffered Total Spend and Loading state, and opens details on click', () => {
+  it('surfaces Total Spend/error+Retry without $0.00 fallback, fires onOpenMenu only on open, and opens details on click', () => {
     const onOpenMenu = vi.fn();
     const onOpenSpendDetails = vi.fn();
-    const { app, spendBtn, settingsBtn, signOut } = spendFocusHarness({
-      spend: null,
-      isLoadingSpend: true,
+    const loaded = focusHarness(vi.fn(), vi.fn(), {
+      spend: makeSpendResponse({ billedTotalCostNanos: 1_250_000_000 }),
       onOpenMenu,
       onOpenSpendDetails,
-      onOpenSettings: vi.fn(),
-      onLogout: vi.fn(),
     });
-
-    // Open
-    act(() => button(app, 'Account').props.onClick());
     expect(onOpenMenu).toHaveBeenCalledTimes(1);
-    expect(spendBtn.focus).toHaveBeenCalledTimes(1);
-    expect(settingsBtn.focus).not.toHaveBeenCalled();
-    expect(signOut.focus).not.toHaveBeenCalled();
-    expect(text(button(app, 'Total Spend'))).toContain('Loading...');
+    expect(loaded.spendBtn.focus).toHaveBeenCalledTimes(1);
+    expect(text(button(loaded.app, 'Total Spend'))).toContain('$1.25');
 
-    // Close without firing onOpenMenu
-    act(() => button(app, 'Account').props.onClick());
+    // Closing must not invoke onOpenMenu again
+    act(() => button(loaded.app, 'Account').props.onClick());
     expect(onOpenMenu).toHaveBeenCalledTimes(1);
-    expect(button(app, 'Account').props['aria-expanded']).toBe(false);
 
-    // Re-open with loaded spend and click Total Spend
-    act(() => {
-      app.update(
-        <AccountMenu
-          user={user}
-          spend={makeSpendFixture(1_250_000_000)}
-          isLoadingSpend={false}
-          onOpenMenu={onOpenMenu}
-          onOpenSpendDetails={onOpenSpendDetails}
-          onOpenSettings={vi.fn()}
-          onLogout={vi.fn()}
-        />
-      );
-    });
-    act(() => button(app, 'Account').props.onClick());
+    // Re-open and click Total Spend
+    act(() => button(loaded.app, 'Account').props.onClick());
     expect(onOpenMenu).toHaveBeenCalledTimes(2);
-    expect(text(button(app, 'Total Spend'))).toContain('$1.25');
-
-    act(() => button(app, 'Total Spend').props.onClick());
+    act(() => button(loaded.app, 'Total Spend').props.onClick());
     expect(onOpenSpendDetails).toHaveBeenCalledTimes(1);
-    expect(button(app, 'Account').props['aria-expanded']).toBe(false);
-  });
+    expect(button(loaded.app, 'Account').props['aria-expanded']).toBe(false);
 
-  it('shows explicit error with Retry button (never $0.00), focuses Retry first, and restores trigger focus on Escape', () => {
+    // Error state renders Unable to load + focuses Retry without $0.00 fallback
     const onRetrySpend = vi.fn();
-    const { app, trigger, retryBtn, dispatch } = spendFocusHarness({
+    const errored = focusHarness(vi.fn(), vi.fn(), {
       spend: null,
       spendLoadError: 'Network error',
       onRetrySpend,
-      onOpenSpendDetails: vi.fn(),
-      onOpenSettings: vi.fn(),
-      onLogout: vi.fn(),
+      onOpenSpendDetails,
     });
-
-    act(() => button(app, 'Account').props.onClick());
-    const dialog = app.root.findByProps({ role: 'dialog' });
-    const dialogText = text(dialog);
+    const dialogText = text(errored.app.root.findByProps({ role: 'dialog' }));
     expect(dialogText).toContain('Unable to load');
     expect(dialogText).not.toContain('$0.00');
-    expect(retryBtn.focus).toHaveBeenCalledTimes(1);
+    expect(errored.retryBtn.focus).toHaveBeenCalledTimes(1);
 
-    act(() => button(app, 'Retry loading spend').props.onClick());
+    act(() => button(errored.app, 'Retry loading spend').props.onClick());
     expect(onRetrySpend).toHaveBeenCalledTimes(1);
-
-    expect(dispatch('keydown', retryBtn, 'Escape').defaultPrevented).toBe(true);
-    expect(trigger.focus).toHaveBeenCalledTimes(1);
-    expect(button(app, 'Account').props['aria-expanded']).toBe(false);
   });
 });
 

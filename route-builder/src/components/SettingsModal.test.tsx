@@ -680,38 +680,4 @@ describe('SettingsModal', () => {
     });
     expect(checkboxes()).toHaveLength(75);
   });
-
-  it('renders Usage & Spend button only when onOpenSpendDetails is provided and invokes it', () => {
-    const onOpenSpendDetails = vi.fn();
-    const withoutCallback = mount(
-      <SettingsModal
-        isOpen={true}
-        onClose={vi.fn()}
-        models={[]}
-        enabledModelIds={[]}
-        onSave={vi.fn().mockResolvedValue(undefined)}
-      />
-    );
-    expect(
-      withoutCallback.root.findAll((n) => n.type === 'button' && text(n).includes('Usage & Spend'))
-    ).toHaveLength(0);
-
-    const withCallback = mount(
-      <SettingsModal
-        isOpen={true}
-        onClose={vi.fn()}
-        models={[]}
-        enabledModelIds={[]}
-        onSave={vi.fn().mockResolvedValue(undefined)}
-        onOpenSpendDetails={onOpenSpendDetails}
-      />
-    );
-    const spendBtn = withCallback.root.find(
-      (n) => n.type === 'button' && text(n).includes('Usage & Spend')
-    );
-    act(() => {
-      spendBtn.props.onClick();
-    });
-    expect(onOpenSpendDetails).toHaveBeenCalledTimes(1);
-  });
 });

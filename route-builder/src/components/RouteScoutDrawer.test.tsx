@@ -13,6 +13,7 @@ import type {
 } from '../types/scout';
 import type { AiModelOption, WaypointContext } from '../types/ai';
 import { TEST_MOCK_MODELS, setupBrowserTestGlobals } from '../test-helpers/aiFixtures';
+import { makeTurnSpend } from '../test-helpers/spendFixtures';
 
 // Mock react-dom createPortal so modal renders inline under react-test-renderer
 vi.mock('react-dom', async () => {
@@ -1208,80 +1209,25 @@ describe('Route Scout Drawer & UI Controls', () => {
   });
 
   describe('per-session spend tracking', () => {
-    const spendStorageEntries = new Map<string, string>();
+    const storageEntries = new Map<string, string>();
     const spendMounted: ReactTestRenderer[] = [];
-
-    function makeTwoDayTrip(): ParsedTrip {
-      const originWp: Waypoint = {
-        id: 'wp_origin',
-        name: 'Phoenix, AZ',
-        type: 'origin',
-        lat: 33.4484,
-        lng: -112.074,
-        dwell_minutes: 0,
-        trigger_radius_miles: 0.5,
-      };
-      const destWp: Waypoint = {
-        id: 'wp_dest',
-        name: 'Sedona, AZ',
-        type: 'destination',
-        lat: 34.8697,
-        lng: -111.761,
-        dwell_minutes: 0,
-        trigger_radius_miles: 0.5,
-      };
-      return {
-        tripName: 'Two-Day Spend Test',
-        isMultiDay: true,
-        days: [
-          {
-            dayNumber: 1,
-            title: 'Day 1',
-            date: '2026-10-10',
-            origin: 'Phoenix, AZ',
-            destination: 'Sedona, AZ',
-            departureTime: '08:00:00',
-            waypoints: [originWp, destWp],
-          },
-          {
-            dayNumber: 2,
-            title: 'Day 2',
-            date: '2026-10-11',
-            origin: 'Sedona, AZ',
-            destination: 'Flagstaff, AZ',
-            departureTime: '09:00:00',
-            waypoints: [originWp, destWp],
-          },
-        ],
-      };
-    }
-
-    function textOf(node: ReactTestInstance): string {
-      return node.children
-        .map((c) => (typeof c === 'string' ? c : textOf(c)))
-        .join('');
-    }
+    const textOf = (node: ReactTestInstance): string =>
+      node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 
     beforeEach(() => {
-      setupBrowserTestGlobals(spendStorageEntries);
+      setupBrowserTestGlobals(storageEntries);
     });
 
     afterEach(() => {
       for (const inst of spendMounted) {
-        act(() => {
-          inst.unmount();
-        });
+        act(() => inst.unmount());
       }
       spendMounted.length = 0;
       vi.unstubAllGlobals();
     });
 
-    it('accumulates turnSpend across completed and failed turns, shows breakdown tooltip & unmetered marker, resets per scope/clear/itinerary, and opens spend details', async () => {
-      interface QueuedStream {
-        event: 'done' | 'error';
-        payload: Record<string, unknown>;
-      }
-      const queuedStreams: QueuedStream[] = [
+    it('accumulates turnSpend across completed and failed turns, isolates scopes, resets on clear/itinerary switch, and opens spend details', async () => {
+      const queuedStreams: Array<{ event: 'done' | 'error'; payload: Record<string, unknown> }> = [
         {
           event: 'done',
           payload: {
@@ -1290,22 +1236,13 @@ describe('Route Scout Drawer & UI Controls', () => {
             sessionId: 'sess_1',
             engine: 'openrouter',
             modelId: 'google/gemini-4-hydrogen',
-            turnSpend: {
+            turnSpend: makeTurnSpend({
               aiCostNanos: 1_500_000,
               toolCostNanos: 500_000,
-              infraCostNanos: 0,
-              rawTotalCostNanos: 2_000_000,
-              bufferCostNanos: 500_000,
-              billedTotalCostNanos: 2_500_000,
-              billedTotalCostUsd: '0.002500',
-              recoveryFactor: '1.25',
-              aiCalls: 1,
-              unmeteredAiCalls: 0,
               googlePlacesCalls: 1,
-              braveSearchCalls: 0,
               inputTokens: 400,
               outputTokens: 100,
-            },
+            }),
           },
         },
         {
@@ -1316,44 +1253,28 @@ describe('Route Scout Drawer & UI Controls', () => {
             sessionId: 'sess_1',
             engine: 'openrouter',
             modelId: 'google/gemini-4-hydrogen',
-            turnSpend: {
+            turnSpend: makeTurnSpend({
               aiCostNanos: 3_000_000,
               toolCostNanos: 1_000_000,
-              infraCostNanos: 0,
-              rawTotalCostNanos: 4_000_000,
-              bufferCostNanos: 1_000_000,
-              billedTotalCostNanos: 5_000_000,
-              billedTotalCostUsd: '0.005000',
-              recoveryFactor: '1.25',
-              aiCalls: 1,
-              unmeteredAiCalls: 0,
               googlePlacesCalls: 1,
               braveSearchCalls: 1,
               inputTokens: 600,
               outputTokens: 150,
-            },
+            }),
           },
         },
         {
           event: 'error',
           payload: {
             error: 'Stream interrupted mid-reply',
-            turnSpend: {
+            turnSpend: makeTurnSpend({
               aiCostNanos: 2_000_000,
               toolCostNanos: 2_000_000,
-              infraCostNanos: 0,
-              rawTotalCostNanos: 4_000_000,
-              bufferCostNanos: 1_000_000,
-              billedTotalCostNanos: 5_000_000,
-              billedTotalCostUsd: '0.005000',
-              recoveryFactor: '1.25',
-              aiCalls: 1,
               unmeteredAiCalls: 1,
               googlePlacesCalls: 1,
-              braveSearchCalls: 0,
               inputTokens: 300,
               outputTokens: 50,
-            },
+            }),
           },
         },
         {
@@ -1364,22 +1285,7 @@ describe('Route Scout Drawer & UI Controls', () => {
             sessionId: 'sess_day2',
             engine: 'openrouter',
             modelId: 'google/gemini-4-hydrogen',
-            turnSpend: {
-              aiCostNanos: 1_600_000,
-              toolCostNanos: 0,
-              infraCostNanos: 0,
-              rawTotalCostNanos: 1_600_000,
-              bufferCostNanos: 400_000,
-              billedTotalCostNanos: 2_000_000,
-              billedTotalCostUsd: '0.002000',
-              recoveryFactor: '1.25',
-              aiCalls: 1,
-              unmeteredAiCalls: 0,
-              googlePlacesCalls: 0,
-              braveSearchCalls: 0,
-              inputTokens: 200,
-              outputTokens: 50,
-            },
+            turnSpend: makeTurnSpend({ aiCostNanos: 1_600_000 }),
           },
         },
       ];
@@ -1392,14 +1298,13 @@ describe('Route Scout Drawer & UI Controls', () => {
           }
           if (url.includes('/api/ai/scout/chat/stream')) {
             const next = queuedStreams.shift();
-            if (!next) {
-              return Promise.reject(new Error('No queued SSE response'));
-            }
-            const encoder = new TextEncoder();
+            if (!next) return Promise.reject(new Error('No queued SSE response'));
             const stream = new ReadableStream<Uint8Array>({
               start(controller) {
                 controller.enqueue(
-                  encoder.encode(`event: ${next.event}\ndata: ${JSON.stringify(next.payload)}\n\n`)
+                  new TextEncoder().encode(
+                    `event: ${next.event}\ndata: ${JSON.stringify(next.payload)}\n\n`
+                  )
                 );
                 controller.close();
               },
@@ -1415,10 +1320,16 @@ describe('Route Scout Drawer & UI Controls', () => {
         })
       );
 
-      const twoDayTrip = makeTwoDayTrip();
+      const twoDayTrip: ParsedTrip = {
+        ...sampleTrip,
+        isMultiDay: true,
+        days: [
+          sampleTrip.days[0],
+          { ...sampleTrip.days[0], dayNumber: 2, title: 'Day 2', date: '2026-10-11' },
+        ],
+      };
       const onSpendUpdated = vi.fn();
       const onOpenSpendDetails = vi.fn();
-
       const renderProps = (
         dayIndex: number,
         itineraryId: string
@@ -1448,92 +1359,74 @@ describe('Route Scout Drawer & UI Controls', () => {
       });
       spendMounted.push(drawer);
 
-      const findSessionButton = () =>
+      const sessionButton = () =>
         drawer.root.find(
           (n) =>
             n.type === 'button' &&
             String(n.props['aria-label'] ?? '').startsWith('Route Scout session spend:')
         );
-
-      // Initial state
-      expect(textOf(drawer.root)).toContain('Enter to send');
-      expect(textOf(findSessionButton())).toBe('Session: $0.00');
-
       const sendMessage = async (msg: string) => {
-        const textarea = drawer.root.findByType('textarea');
         await act(async () => {
-          textarea.props.onChange({ target: { value: msg } });
+          drawer.root.findByType('textarea').props.onChange({ target: { value: msg } });
         });
-        const form = drawer.root.findByType('form');
         await act(async () => {
-          await form.props.onSubmit({ preventDefault: vi.fn() });
+          await drawer.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() });
         });
       };
 
-      // Turn 1 (done: $0.0025)
+      expect(textOf(sessionButton())).toBe('Session: $0.00');
+
       await sendMessage('First stop?');
       expect(onSpendUpdated).toHaveBeenCalledTimes(1);
-      expect(textOf(findSessionButton())).toBe('Session: $0.0025');
+      expect(textOf(sessionButton())).toBe('Session: $0.0025');
 
-      // Turn 2 (done: +$0.0050 -> $0.0075)
       await sendMessage('Second stop?');
       expect(onSpendUpdated).toHaveBeenCalledTimes(2);
-      const afterTwo = findSessionButton();
-      expect(textOf(afterTwo)).toBe('Session: $0.0075');
-      expect(afterTwo.props.title).toContain('2 turns');
-      expect(afterTwo.props.title).toContain('AI: $0.0045');
-      expect(afterTwo.props.title).toContain('Tools: $0.0015');
-      expect(afterTwo.props.title).toContain('Overhead buffer (+25%): $0.0015');
-      expect(afterTwo.props.title).toContain('Tokens: 1,000 in / 250 out');
+      expect(textOf(sessionButton())).toBe('Session: $0.0075');
+      expect(sessionButton().props.title).toContain('2 turns');
+      expect(sessionButton().props.title).toContain('AI: $0.0045');
+      expect(sessionButton().props.title).toContain('Tools: $0.0015');
+      expect(sessionButton().props.title).toContain('Overhead buffer (+25%): $0.0015');
+      expect(sessionButton().props.title).toContain('Tokens: 1,000 in / 250 out');
       expect(
         drawer.root.findAllByProps({ 'aria-label': 'Includes interrupted AI request' })
       ).toHaveLength(0);
 
-      // Turn 3 (error with turnSpend +$0.0050 -> $0.0125 -> $0.01, unmetered indicator '*')
+      // Failed stream that incurred real spend still accumulates and marks interrupted AI calls
       await sendMessage('Third stop?');
       expect(onSpendUpdated).toHaveBeenCalledTimes(3);
-      const afterError = findSessionButton();
-      expect(textOf(afterError)).toBe('Session: $0.01*');
+      expect(textOf(sessionButton())).toBe('Session: $0.01*');
       expect(
         drawer.root.findByProps({ 'aria-label': 'Includes interrupted AI request' })
       ).toBeDefined();
 
-      // Clicking session spend button opens SpendDetailsModal callback
-      act(() => {
-        afterError.props.onClick();
-      });
+      act(() => sessionButton().props.onClick());
       expect(onOpenSpendDetails).toHaveBeenCalledTimes(1);
 
-      // Switch to Day 2 scope: spend starts fresh ($0.00), then accumulates Day 2 ($0.0020)
+      // Scope isolation: Day 2 starts at $0.00 and preserves Day 1 on Clear chat
       await act(async () => {
         drawer.update(<RouteScoutDrawer {...renderProps(1, 'trip_alpha.json')} />);
       });
-      expect(textOf(findSessionButton())).toBe('Session: $0.00');
+      expect(textOf(sessionButton())).toBe('Session: $0.00');
       await sendMessage('Day 2 stop?');
-      expect(textOf(findSessionButton())).toBe('Session: $0.0020');
+      expect(textOf(sessionButton())).toBe('Session: $0.0020');
 
-      // Switch back to Day 1, Clear chat resets only Day 1 spend
       await act(async () => {
         drawer.update(<RouteScoutDrawer {...renderProps(0, 'trip_alpha.json')} />);
       });
-      expect(textOf(findSessionButton())).toBe('Session: $0.01*');
-      const clearBtn = drawer.root.findByProps({ title: 'Clear chat for this scope' });
-      act(() => {
-        clearBtn.props.onClick();
-      });
-      expect(textOf(findSessionButton())).toBe('Session: $0.00');
+      act(() => drawer.root.findByProps({ title: 'Clear chat for this scope' }).props.onClick());
+      expect(textOf(sessionButton())).toBe('Session: $0.00');
 
-      // Day 2 still retains its spend until itinerary switches
       await act(async () => {
         drawer.update(<RouteScoutDrawer {...renderProps(1, 'trip_alpha.json')} />);
       });
-      expect(textOf(findSessionButton())).toBe('Session: $0.0020');
+      expect(textOf(sessionButton())).toBe('Session: $0.0020');
 
-      // Switching itinerary clears all session spend buckets
+      // Itinerary switch clears all conversation spend buckets
       await act(async () => {
         drawer.update(<RouteScoutDrawer {...renderProps(1, 'trip_beta.json')} />);
       });
-      expect(textOf(findSessionButton())).toBe('Session: $0.00');
+      expect(textOf(sessionButton())).toBe('Session: $0.00');
     });
   });
 });

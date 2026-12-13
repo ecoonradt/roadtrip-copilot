@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AiModelOption } from '../types/ai';
+import { makeTurnSpend } from '../test-helpers/spendFixtures';
 import {
   accumulateScoutSessionSpend,
   applyRecoveryFactorNanos,
@@ -93,39 +94,31 @@ describe('spendFormat utilities', () => {
   });
 
   it('accumulates Route Scout session spend across turns cleanly', () => {
-    const afterFirst = accumulateScoutSessionSpend(undefined, {
-      aiCostNanos: 1_000_000,
-      toolCostNanos: 35_000_000,
-      infraCostNanos: 5_000,
-      rawTotalCostNanos: 36_005_000,
-      bufferCostNanos: 9_001_250,
-      billedTotalCostNanos: 45_006_250,
-      billedTotalCostUsd: '0.045006250',
-      recoveryFactor: '1.25',
-      aiCalls: 1,
-      unmeteredAiCalls: 0,
-      googlePlacesCalls: 1,
-      braveSearchCalls: 0,
-      inputTokens: 200,
-      outputTokens: 80,
-    });
+    const afterFirst = accumulateScoutSessionSpend(
+      undefined,
+      makeTurnSpend({
+        aiCostNanos: 1_000_000,
+        toolCostNanos: 35_000_000,
+        infraCostNanos: 5_000,
+        googlePlacesCalls: 1,
+        inputTokens: 200,
+        outputTokens: 80,
+      })
+    );
 
-    const afterSecond = accumulateScoutSessionSpend(afterFirst, {
-      aiCostNanos: 500_000,
-      toolCostNanos: 5_000_000,
-      infraCostNanos: 3_000,
-      rawTotalCostNanos: 5_503_000,
-      bufferCostNanos: 1_375_750,
-      billedTotalCostNanos: 6_878_750,
-      billedTotalCostUsd: '0.006878750',
-      recoveryFactor: '1.25',
-      aiCalls: 2,
-      unmeteredAiCalls: 1,
-      googlePlacesCalls: 0,
-      braveSearchCalls: 1,
-      inputTokens: 300,
-      outputTokens: 40,
-    });
+    const afterSecond = accumulateScoutSessionSpend(
+      afterFirst,
+      makeTurnSpend({
+        aiCostNanos: 500_000,
+        toolCostNanos: 5_000_000,
+        infraCostNanos: 3_000,
+        aiCalls: 2,
+        unmeteredAiCalls: 1,
+        braveSearchCalls: 1,
+        inputTokens: 300,
+        outputTokens: 40,
+      })
+    );
 
     expect(afterSecond).toEqual({
       turns: 2,

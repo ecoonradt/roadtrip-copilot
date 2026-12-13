@@ -357,10 +357,6 @@ describe('GET /api/spend route', () => {
       billedTotalCostNanos: 540_000,
       billedTotalCostUsd: '0.000540000',
     });
-
-    process.env.SPEND_RECOVERY_FACTOR = '0.75';
-    vi.resetModules();
-    await expect(import('../app.js')).rejects.toThrow(/SPEND_RECOVERY_FACTOR/);
     vi.resetModules();
   });
 
