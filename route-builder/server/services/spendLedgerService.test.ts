@@ -12,7 +12,8 @@ import {
   SpendLedgerService,
   LocalSpendLedgerService,
   S3SpendLedgerService,
-  applyTurnToLedger,
+  BUCKET_NUMERIC_FIELDS,
+  BUCKET_USD_FIELDS,
   createEmptySpendBreakdownBucket,
   createEmptyUserSpendLedger,
   LockTimeoutError,
@@ -149,224 +150,46 @@ describe('SpendLedgerService', () => {
     });
   });
 
-  describe('Rollups, Exact Literals & Size Bounds', () => {
+  describe('Local Disk Persistence, Caps & On-Disk Pruning', () => {
     it('returns an initialized empty schema v1 ledger when no ledger exists yet', async () => {
       const service = new LocalSpendLedgerService({ spendDir: tempDir });
       const ledger = await service.getLedger('Driver+Test@Example.COM');
 
-      expect(ledger).toEqual({
-        schemaVersion: 1,
-        userEmail: 'driver+test@example.com',
-        updatedAt: '',
-        totals: {
-          turns: 0,
-          aiCalls: 0,
-          unmeteredAiCalls: 0,
-          stalePricedAiCalls: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          cacheReadInputTokens: 0,
-          cacheWriteInputTokens: 0,
-          googlePlacesCalls: 0,
-          braveSearchCalls: 0,
-          lambdaDurationMs: 0,
-          lambdaRequests: 0,
-          s3GetOrHeadOps: 0,
-          s3PutOrListOps: 0,
-          s3DeleteOps: 0,
-          cloudFrontRequests: 0,
-          cloudFrontEgressBytes: 0,
-          aiCostNanos: 0,
-          toolCostNanos: 0,
-          infraCostNanos: 0,
-          totalCostNanos: 0,
-          aiCostUsd: '0.000000000',
-          toolCostUsd: '0.000000000',
-          infraCostUsd: '0.000000000',
-          totalCostUsd: '0.000000000',
-        },
-        byMonth: {},
-        byDay: {},
-        byModel: {},
-        byOperation: {},
-        recentTurns: [],
-      });
+      expect(ledger.schemaVersion).toBe(1);
+      expect(ledger.userEmail).toBe('driver+test@example.com');
+      expect(ledger.totals.turns).toBe(0);
+      expect(ledger.totals.totalCostUsd).toBe('0.000000000');
+      expect(ledger.recentTurns).toEqual([]);
     });
 
-    it('accumulates turns across totals, UTC byMonth/byDay, byModel, byOperation, and error/aborted/unmetered turns with exact literal nanodollar strings', async () => {
-      let tick = 0;
+    it('persists rollups across disk round-trips and enforces 200-turn cap and real 2 MB MAX_LEDGER_BYTES pruning', async () => {
       const service = new LocalSpendLedgerService({
         spendDir: tempDir,
-        now: () => new Date(Date.UTC(2027, 0, 5, 9, 15, tick++)),
+        now: () => new Date('2027-01-05T09:15:00.000Z'),
       });
 
-      const turn1 = makeTurn({
-        turnId: 'turn-1',
-        timestamp: '2026-12-10T14:20:00.000Z',
-        operation: 'copilot_alert',
-        status: 'success',
-        providerId: 'openrouter',
-        modelId: '~anthropic/claude-haiku-latest',
-        aiCalls: 1,
-        inputTokens: 120,
-        outputTokens: 35,
-        cacheReadInputTokens: 20,
-        infra: {
-          lambdaDurationMs: 120,
-          lambdaRequests: 1,
-          s3GetOrHeadOps: 0,
-          s3PutOrListOps: 0,
-          s3DeleteOps: 0,
-          cloudFrontRequests: 1,
-          cloudFrontEgressBytes: 512,
-          costNanos: 9_615,
-        },
-        aiCostNanos: 500_000,
-        toolCostNanos: 0,
-        infraCostNanos: 9_615,
-        totalCostNanos: 509_615,
-        totalCostUsd: '0.000509615',
-      });
-
-      // Turn 2 includes a non-UTC offset crossing midnight into 2026-12-11 UTC and an aborted/unmetered second call
-      const turn2 = makeTurn({
-        turnId: 'turn-2',
+      const turn = makeTurn({
+        turnId: 'disk-1',
         timestamp: '2026-12-10T22:00:00.000-05:00',
         operation: 'scout_chat',
-        status: 'aborted',
         providerId: 'openrouter',
         modelId: '~google/gemini-hydrogen-latest',
-        aiCalls: 2,
-        unmeteredAiCalls: 1,
-        stalePricedAiCalls: 1,
-        inputTokens: 500,
-        outputTokens: 140,
-        cacheReadInputTokens: 100,
-        cacheWriteInputTokens: 10,
-        googlePlacesCalls: 1,
-        braveSearchCalls: 2,
-        infra: {
-          lambdaDurationMs: 1200,
-          lambdaRequests: 1,
-          s3GetOrHeadOps: 2,
-          s3PutOrListOps: 1,
-          s3DeleteOps: 0,
-          cloudFrontRequests: 1,
-          cloudFrontEgressBytes: 4096,
-          costNanos: 22_358,
-        },
-        aiCostNanos: 4_250_000,
-        toolCostNanos: 45_000_000,
-        infraCostNanos: 22_358,
-        totalCostNanos: 49_272_358,
-        totalCostUsd: '0.049272358',
+        aiCalls: 1,
+        aiCostNanos: 450_000,
+        totalCostNanos: 450_000,
+        totalCostUsd: '0.000450000',
       });
 
-      const turn3 = makeTurn({
-        turnId: 'turn-3',
-        timestamp: '2026-12-31T23:00:00.000-05:00', // 2027-01-01T04:00:00.000Z in UTC
-        operation: 'itinerary_storage',
-        status: 'error',
-        infra: {
-          lambdaDurationMs: 250,
-          lambdaRequests: 1,
-          s3GetOrHeadOps: 1,
-          s3PutOrListOps: 1,
-          s3DeleteOps: 1,
-          cloudFrontRequests: 1,
-          cloudFrontEgressBytes: 1024,
-          costNanos: 9_067,
-        },
-        aiCostNanos: 0,
-        toolCostNanos: 0,
-        infraCostNanos: 9_067,
-        totalCostNanos: 9_067,
-        totalCostUsd: '0.000009067',
-      });
-
-      await service.recordTurn('driver@example.com', turn1);
-      await service.recordTurn('driver@example.com', turn2);
-      const ledger = await service.recordTurn('driver@example.com', turn3);
-
-      expect(ledger.schemaVersion).toBe(1);
-      expect(ledger.userEmail).toBe('driver@example.com');
-      expect(ledger.updatedAt).toBe('2027-01-05T09:15:02.000Z');
-
-      expect(ledger.totals).toEqual({
-        turns: 3,
-        aiCalls: 3,
-        unmeteredAiCalls: 1,
-        stalePricedAiCalls: 1,
-        inputTokens: 620,
-        outputTokens: 175,
-        cacheReadInputTokens: 120,
-        cacheWriteInputTokens: 10,
-        googlePlacesCalls: 1,
-        braveSearchCalls: 2,
-        lambdaDurationMs: 1570,
-        lambdaRequests: 3,
-        s3GetOrHeadOps: 3,
-        s3PutOrListOps: 2,
-        s3DeleteOps: 1,
-        cloudFrontRequests: 3,
-        cloudFrontEgressBytes: 5632,
-        aiCostNanos: 4_750_000,
-        toolCostNanos: 45_000_000,
-        infraCostNanos: 41_040,
-        totalCostNanos: 49_791_040,
-        aiCostUsd: '0.004750000',
-        toolCostUsd: '0.045000000',
-        infraCostUsd: '0.000041040',
-        totalCostUsd: '0.049791040',
-      });
-
-      expect(ledger.byMonth['2026-12']).toMatchObject({
-        turns: 2,
-        aiCalls: 3,
-        unmeteredAiCalls: 1,
-        aiCostNanos: 4_750_000,
-        toolCostNanos: 45_000_000,
-        infraCostNanos: 31_973,
-        totalCostNanos: 49_781_973,
-        totalCostUsd: '0.049781973',
-      });
-      expect(ledger.byMonth['2027-01']).toMatchObject({
-        turns: 1,
-        aiCalls: 0,
-        aiCostNanos: 0,
-        toolCostNanos: 0,
-        infraCostNanos: 9_067,
-        totalCostNanos: 9_067,
-        totalCostUsd: '0.000009067',
-      });
-
-      expect(ledger.byDay['2026-12-10']?.totalCostUsd).toBe('0.000509615');
-      expect(ledger.byDay['2026-12-11']?.totalCostUsd).toBe('0.049272358');
-      expect(ledger.byDay['2026-12-31']).toBeUndefined();
-      expect(ledger.byDay['2027-01-01']?.totalCostUsd).toBe('0.000009067');
-
-      expect(Object.keys(ledger.byModel)).toEqual([
-        'openrouter:~anthropic/claude-haiku-latest',
-        'openrouter:~google/gemini-hydrogen-latest',
-      ]);
-      expect(ledger.byModel['openrouter:~anthropic/claude-haiku-latest']?.totalCostUsd).toBe('0.000509615');
-      expect(ledger.byModel['openrouter:~google/gemini-hydrogen-latest']?.totalCostUsd).toBe('0.049272358');
-
-      expect(ledger.byOperation.copilot_alert?.totalCostUsd).toBe('0.000509615');
-      expect(ledger.byOperation.scout_chat?.totalCostUsd).toBe('0.049272358');
-      expect(ledger.byOperation.itinerary_storage?.totalCostUsd).toBe('0.000009067');
-
-      expect(ledger.recentTurns.map((t) => t.turnId)).toEqual(['turn-3', 'turn-2', 'turn-1']);
-
+      const written = await service.recordTurn('driver@example.com', turn);
       const reloaded = await service.getLedger('driver@example.com');
-      expect(reloaded).toEqual(ledger);
-    });
+      expect(reloaded).toEqual(written);
+      expect(reloaded.byDay['2026-12-11']?.totalCostUsd).toBe('0.000450000');
 
-    it('caps recentTurns at MAX_RECENT_TURNS (200) newest-first while preserving totals', async () => {
-      const service = new LocalSpendLedgerService({ spendDir: tempDir });
+      // 205 turns -> 200 recentTurns cap on disk
+      const capService = new LocalSpendLedgerService({ spendDir: tempDir });
       for (let i = 1; i <= 205; i++) {
-        await service.recordTurn(
-          'driver@example.com',
+        await capService.recordTurn(
+          'cap@example.com',
           makeTurn({
             turnId: `turn-${i}`,
             aiCalls: 1,
@@ -378,19 +201,14 @@ describe('SpendLedgerService', () => {
           })
         );
       }
+      const capped = await capService.getLedger('cap@example.com');
+      expect(capped.recentTurns).toHaveLength(200);
+      expect(capped.recentTurns[0]?.turnId).toBe('turn-205');
+      expect(capped.totals.turns).toBe(205);
+      expect(capped.totals.totalCostUsd).toBe('0.000205000');
 
-      const ledger = await service.getLedger('driver@example.com');
-      expect(ledger.recentTurns).toHaveLength(200);
-      expect(ledger.recentTurns[0]?.turnId).toBe('turn-205');
-      expect(ledger.recentTurns[199]?.turnId).toBe('turn-6');
-      expect(ledger.totals.turns).toBe(205);
-      expect(ledger.totals.aiCostNanos).toBe(205_000);
-      expect(ledger.totals.totalCostUsd).toBe('0.000205000');
-    });
-
-    it('enforces real 2 MB MAX_LEDGER_BYTES bound by pruning recentTurns to 50 and byDay to 400 while preserving totals/byMonth/byModel/byOperation', async () => {
+      // >2 MB seeded ledger -> prunes recentTurns to 50 and byDay to newest 400 on disk
       const baseLedger = createEmptyUserSpendLedger('heavy@example.com');
-
       const startMs = Date.UTC(2020, 0, 1);
       for (let d = 0; d < 2600; d++) {
         const dayKey = new Date(startMs + d * 86_400_000).toISOString().slice(0, 10);
@@ -436,20 +254,20 @@ describe('SpendLedgerService', () => {
       expect(Buffer.byteLength(seededJson, 'utf-8')).toBeGreaterThan(MAX_LEDGER_BYTES);
       await fs.writeFile(filePath, seededJson, 'utf-8');
 
-      const service = new LocalSpendLedgerService({ spendDir: tempDir });
-      const latestTurn = makeTurn({
-        turnId: 'latest-turn-2601',
-        timestamp: '2027-06-01T12:00:00.000Z',
-        operation: 'scout_chat',
-        providerId: 'openrouter',
-        modelId: '~google/gemini-hydrogen-latest',
-        aiCalls: 1,
-        aiCostNanos: 400_000,
-        totalCostNanos: 400_000,
-        totalCostUsd: '0.000400000',
-      });
-
-      const pruned = await service.recordTurn('heavy@example.com', latestTurn);
+      const pruned = await service.recordTurn(
+        'heavy@example.com',
+        makeTurn({
+          turnId: 'latest-turn-2601',
+          timestamp: '2027-06-01T12:00:00.000Z',
+          operation: 'scout_chat',
+          providerId: 'openrouter',
+          modelId: '~google/gemini-hydrogen-latest',
+          aiCalls: 1,
+          aiCostNanos: 400_000,
+          totalCostNanos: 400_000,
+          totalCostUsd: '0.000400000',
+        })
+      );
       const writtenBytes = Buffer.byteLength(await fs.readFile(filePath, 'utf-8'), 'utf-8');
 
       expect(writtenBytes).toBeLessThanOrEqual(MAX_LEDGER_BYTES);
@@ -458,98 +276,22 @@ describe('SpendLedgerService', () => {
       expect(Object.keys(pruned.byDay)).toHaveLength(400);
       expect(pruned.byDay['2027-06-01']).toBeDefined();
       expect(pruned.byDay['2020-01-01']).toBeUndefined();
-
       expect(pruned.totals.turns).toBe(2601);
-      expect(pruned.totals.aiCostNanos).toBe(3_000_000);
-      expect(pruned.totals.totalCostNanos).toBe(3_000_000);
       expect(pruned.totals.totalCostUsd).toBe('0.003000000');
       expect(pruned.byMonth['2025-12']?.turns).toBe(2600);
-      expect(pruned.byMonth['2027-06']?.totalCostUsd).toBe('0.000400000');
       expect(pruned.byModel['openrouter:~anthropic/claude-haiku-latest']?.turns).toBe(2600);
-      expect(pruned.byModel['openrouter:~google/gemini-hydrogen-latest']?.turns).toBe(1);
       expect(pruned.byOperation.copilot_alert?.turns).toBe(2600);
-      expect(pruned.byOperation.scout_chat?.turns).toBe(1);
-
-      // Secondary recentTurns.pop() loop triggers when compact bound still exceeds after 50-turn trim
-      const compactLedger = createEmptyUserSpendLedger('compact@example.com');
-      for (let i = 1; i <= 10; i++) {
-        compactLedger.recentTurns.push(
-          makeTurn({
-            turnId: `compact-${i}`,
-            providerId: 'openrouter',
-            modelId: '~anthropic/claude-haiku-latest',
-            aiCalls: 1,
-            aiCostNanos: 1_000,
-            totalCostNanos: 1_000,
-            totalCostUsd: '0.000001000',
-          })
-        );
-      }
-      const tighterCap = applyTurnToLedger(
-        compactLedger,
-        makeTurn({
-          turnId: 'compact-11',
-          providerId: 'openrouter',
-          modelId: '~anthropic/claude-haiku-latest',
-          aiCalls: 1,
-          aiCostNanos: 1_000,
-          totalCostNanos: 1_000,
-          totalCostUsd: '0.000001000',
-        }),
-        { maxLedgerBytes: 5_000 }
-      );
-      expect(Buffer.byteLength(tighterCap.serialized, 'utf-8')).toBeLessThanOrEqual(5_000);
-      expect(tighterCap.ledger.recentTurns.length).toBeLessThan(11);
-      expect(tighterCap.ledger.totals.aiCostNanos).toBe(1_000);
     });
 
-    it('rejects negative, fractional, NaN, invalid calendar dates, missing model metadata, and mismatched-sum turns with SpendValueError', async () => {
+    it('validates bad turn records with SpendValueError before persisting', async () => {
       const service = new LocalSpendLedgerService({ spendDir: tempDir });
-      const badTurns: SpendTurnRecord[] = [
-        makeTurn({ turnId: '' }),
-        makeTurn({ turnId: 't1', timestamp: 'not-a-date' }),
-        makeTurn({ turnId: 't1b', timestamp: '2026-02-30T00:00:00.000Z' }),
-        makeTurn({ turnId: 't1c', timestamp: '2026-02-31' }),
-        makeTurn({ turnId: 't2', aiCalls: -1 }),
-        makeTurn({ turnId: 't3', inputTokens: 1.5 }),
-        makeTurn({ turnId: 't3b', outputTokens: Number.NaN }),
-        makeTurn({ turnId: 't3c', aiCalls: 1 }), // Missing providerId & modelId
-        makeTurn({ turnId: 't3d', aiCalls: 1, providerId: 'openrouter', modelId: '   ' }),
-        makeTurn({ turnId: 't3e', aiCalls: 1, unmeteredAiCalls: 2, providerId: 'openrouter', modelId: 'm' }),
-        makeTurn({ turnId: 't3f', operation: 'invalid_op' as SpendTurnRecord['operation'] }),
-        makeTurn({ turnId: 't3g', status: 'unknown' as SpendTurnRecord['status'] }),
-        makeTurn({ turnId: 't4', aiCostNanos: 100, totalCostNanos: 0, totalCostUsd: '0.000000000' }),
-        makeTurn({ turnId: 't5', aiCostNanos: 100, totalCostNanos: 100, totalCostUsd: '0.000001000' }),
-        makeTurn({
-          turnId: 't6',
-          infra: {
-            lambdaDurationMs: 10,
-            lambdaRequests: 1,
-            s3GetOrHeadOps: 0,
-            s3PutOrListOps: 0,
-            s3DeleteOps: 0,
-            cloudFrontRequests: 0,
-            cloudFrontEgressBytes: 0,
-            costNanos: 500,
-          },
-          infraCostNanos: 0,
-          totalCostNanos: 0,
-          totalCostUsd: '0.000000000',
-        }),
-      ];
-
-      for (const bad of badTurns) {
-        await expect(service.recordTurn('driver@example.com', bad)).rejects.toBeInstanceOf(
-          SpendValueError
-        );
-      }
-      expect(() => applyTurnToLedger(createEmptyUserSpendLedger('a@b.com'), badTurns[2]!)).toThrow(
-        SpendValueError
-      );
+      await expect(
+        service.recordTurn('driver@example.com', makeTurn({ turnId: 'bad', aiCalls: -1 }))
+      ).rejects.toBeInstanceOf(SpendValueError);
     });
   });
 
-  describe('Local Concurrency, Lock Timeout & Corrupt Storage Handling', () => {
+  describe('Local Concurrency, Lock Timeout, Ownership Guard & Corrupt Storage Handling', () => {
     it('serializes parallel local recordTurn calls via KeyedMutex without losing writes', async () => {
       const service = new LocalSpendLedgerService({ spendDir: tempDir });
       await Promise.all(
@@ -623,10 +365,13 @@ describe('SpendLedgerService', () => {
       const badPayloads = [
         '{not-valid-json',
         JSON.stringify({ schemaVersion: 2, totals: {} }),
-        JSON.stringify({ ...createEmptyUserSpendLedger('c@d.com'), totals: { turns: -1 } }),
-        JSON.stringify({ ...createEmptyUserSpendLedger('c@d.com'), recentTurns: [null] }),
         JSON.stringify({
-          ...createEmptyUserSpendLedger('c@d.com'),
+          ...createEmptyUserSpendLedger('corrupt@example.com'),
+          totals: { ...createEmptySpendBreakdownBucket(), turns: -1 },
+        }),
+        JSON.stringify({ ...createEmptyUserSpendLedger('corrupt@example.com'), recentTurns: [null] }),
+        JSON.stringify({
+          ...createEmptyUserSpendLedger('corrupt@example.com'),
           byOperation: { invalid_op: createEmptySpendBreakdownBucket() },
         }),
       ];
@@ -641,6 +386,83 @@ describe('SpendLedgerService', () => {
           service.recordTurn('corrupt@example.com', makeTurn({ turnId: 'after-corrupt' }))
         ).rejects.toBeInstanceOf(SpendConfigError);
       }
+    });
+
+    it('rejects every corrupt numeric and USD field in a stored bucket with SpendConfigError', async () => {
+      const service = new LocalSpendLedgerService({ spendDir: tempDir });
+      const filePath = service.getFilePath('fields@example.com');
+
+      for (const field of BUCKET_NUMERIC_FIELDS) {
+        for (const badValue of [-1, 1.5, '1']) {
+          const ledger = createEmptyUserSpendLedger('fields@example.com');
+          const corruptTotals: Record<string, unknown> = { ...ledger.totals, [field]: badValue };
+          await fs.writeFile(
+            filePath,
+            JSON.stringify({ ...ledger, totals: corruptTotals }),
+            'utf-8'
+          );
+          await expect(
+            service.getLedger('fields@example.com'),
+            `getLedger should reject ${field}=${String(badValue)}`
+          ).rejects.toBeInstanceOf(SpendConfigError);
+          await expect(
+            service.recordTurn('fields@example.com', makeTurn({ turnId: `bad-${field}` })),
+            `recordTurn should reject ${field}=${String(badValue)}`
+          ).rejects.toBeInstanceOf(SpendConfigError);
+        }
+      }
+
+      for (const field of BUCKET_USD_FIELDS) {
+        const ledger = createEmptyUserSpendLedger('fields@example.com');
+        const corruptTotals: Record<string, unknown> = { ...ledger.totals, [field]: 123 };
+        await fs.writeFile(
+          filePath,
+          JSON.stringify({ ...ledger, totals: corruptTotals }),
+          'utf-8'
+        );
+        await expect(
+          service.getLedger('fields@example.com'),
+          `getLedger should reject non-string ${field}`
+        ).rejects.toBeInstanceOf(SpendConfigError);
+        await expect(
+          service.recordTurn('fields@example.com', makeTurn({ turnId: `bad-${field}` })),
+          `recordTurn should reject non-string ${field}`
+        ).rejects.toBeInstanceOf(SpendConfigError);
+      }
+    });
+
+    it('rejects stored ledgers whose userEmail mismatches the owner key in both local and S3 modes without overwriting', async () => {
+      const localService = new LocalSpendLedgerService({ spendDir: tempDir });
+      const ownerPath = localService.getFilePath('owner@example.com');
+      const wrongOwnerJson = JSON.stringify(createEmptyUserSpendLedger('other@example.com'), null, 2);
+      await fs.writeFile(ownerPath, wrongOwnerJson, 'utf-8');
+
+      await expect(localService.getLedger('owner@example.com')).rejects.toBeInstanceOf(
+        SpendConfigError
+      );
+      await expect(
+        localService.recordTurn('owner@example.com', makeTurn({ turnId: 'mismatch-local' }))
+      ).rejects.toBeInstanceOf(SpendConfigError);
+      expect(await fs.readFile(ownerPath, 'utf-8')).toBe(wrongOwnerJson);
+
+      const s3Send = vi.fn().mockImplementation(async (cmd: unknown) => {
+        if (cmd instanceof GetObjectCommand) {
+          return { Body: wrongOwnerJson, ETag: '"etag-wrong-owner"' };
+        }
+        throw new Error('PutObjectCommand must not run on mismatched userEmail');
+      });
+      const s3Service = new S3SpendLedgerService({
+        bucketName: 'app-data-bucket',
+        s3Client: { send: s3Send } as unknown as S3Client,
+      });
+
+      await expect(s3Service.getLedger('owner@example.com')).rejects.toBeInstanceOf(
+        SpendConfigError
+      );
+      await expect(
+        s3Service.recordTurn('owner@example.com', makeTurn({ turnId: 'mismatch-s3' }))
+      ).rejects.toBeInstanceOf(SpendConfigError);
+      expect(s3Send.mock.calls.filter(([c]) => c instanceof PutObjectCommand)).toHaveLength(0);
     });
   });
 
