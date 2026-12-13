@@ -112,10 +112,26 @@ describe('SpendLedgerService', () => {
 
       delete process.env.AWS_REGION;
       delete process.env.AWS_DEFAULT_REGION;
+      process.env.AWS_EC2_METADATA_DISABLED = 'true';
+      process.env.AWS_SHARED_CREDENTIALS_FILE = path.join(tempDir, 'missing-credentials');
+
+      const tempConfigFile = path.join(tempDir, 'aws-config.ini');
+      await fs.writeFile(
+        tempConfigFile,
+        '[profile copilot-spend-test]\nregion = eu-west-1\n',
+        'utf-8'
+      );
+      process.env.AWS_CONFIG_FILE = tempConfigFile;
+      process.env.AWS_PROFILE = 'copilot-spend-test';
+      const s3ConfigRegion = new S3SpendLedgerService({ bucketName: 'my-bucket' });
+      const configClient = (s3ConfigRegion as unknown as { client: S3Client }).client;
+      expect(await configClient.config.region()).toBe('eu-west-1');
+
+      delete process.env.AWS_PROFILE;
+      process.env.AWS_CONFIG_FILE = path.join(tempDir, 'missing-config');
       const s3UnsetRegion = new S3SpendLedgerService({ bucketName: 'my-bucket' });
       const unsetClient = (s3UnsetRegion as unknown as { client: S3Client }).client;
-      const resolvedOrError = await unsetClient.config.region().catch(() => 'unset');
-      expect(resolvedOrError).not.toBe('us-east-1');
+      await expect(unsetClient.config.region()).rejects.toThrow(/Region is missing/);
     });
 
     it('agrees with S3ItineraryStorageService object prefixes across mixed-case, +, and non-ASCII emails and prevents traversal in local paths', () => {
