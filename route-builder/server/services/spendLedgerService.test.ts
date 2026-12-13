@@ -146,6 +146,24 @@ describe('SpendLedgerService', () => {
       expect(path.dirname(traversalPath)).toBe(path.resolve(tempDir));
       expect(path.basename(traversalPath)).toBe('..%2F..%2Fmalicious@domain.com.json');
     });
+
+    it('resolves local spendDir with precedence: options.spendDir > SPEND_LEDGER_LOCAL_DIR > itineraries/.spend', () => {
+      const envDir = path.join(tempDir, 'env-isolated-spend');
+      const explicitDir = path.join(tempDir, 'explicit-spend');
+
+      process.env.SPEND_LEDGER_LOCAL_DIR = envDir;
+      const fromExplicit = new LocalSpendLedgerService({ spendDir: explicitDir });
+      expect(path.dirname(fromExplicit.getFilePath('a@b.com'))).toBe(path.resolve(explicitDir));
+
+      const fromEnv = new LocalSpendLedgerService();
+      expect(path.dirname(fromEnv.getFilePath('a@b.com'))).toBe(path.resolve(envDir));
+
+      delete process.env.SPEND_LEDGER_LOCAL_DIR;
+      const fromDefault = new LocalSpendLedgerService();
+      const defaultDir = path.dirname(fromDefault.getFilePath('a@b.com'));
+      expect(path.basename(defaultDir)).toBe('.spend');
+      expect(path.basename(path.dirname(defaultDir))).toBe('itineraries');
+    });
   });
 
   describe('Local Disk Persistence, Caps & On-Disk Pruning', () => {

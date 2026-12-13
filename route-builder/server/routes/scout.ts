@@ -363,9 +363,12 @@ export const scoutRoutes: FastifyPluginAsync<ScoutPluginOptions> = async (
           : streamFailed
           ? 'error'
           : 'success';
-      await spendContext?.flushOnce(finalStatus, spendLedgerService, fastify.log);
-      if (!reply.raw.writableEnded) {
-        reply.raw.end();
+      try {
+        await spendContext?.flushOnce(finalStatus, spendLedgerService, fastify.log);
+      } finally {
+        if (!reply.raw.writableEnded) {
+          reply.raw.end();
+        }
       }
     }
     return reply;

@@ -4,11 +4,16 @@ import {
   formatUsd,
   GLOBAL_SERVICE_PRICING,
   roundHalfUpDivide,
+  SpendConfigError,
   SpendValueError,
   toSafeNumberNanos,
   type GlobalServicePricingConfig,
 } from './spendMath.js';
-import type { ISpendLedgerService } from './spendLedgerService.js';
+import {
+  DEFAULT_SPEND_LOCK_TIMEOUT_MS,
+  type ISpendLedgerService,
+} from './spendLedgerService.js';
+import { LockTimeoutError } from './userJsonStore.js';
 import type {
   AiUsageEvent,
   InfraUsageMetrics,
@@ -20,7 +25,7 @@ import type {
   TurnStatus,
 } from '../types/spend.js';
 
-export const SPEND_LEDGER_LOCK_TIMEOUT_MS = 2000;
+export const SPEND_LEDGER_LOCK_TIMEOUT_MS = DEFAULT_SPEND_LOCK_TIMEOUT_MS;
 
 export interface SpendLogWriter {
   warn(obj: unknown, msg?: string): void;
@@ -166,43 +171,75 @@ export class ActiveSpendTurnContext implements SpendTurnContext {
   }
 
   public addAiUsage(event: AiUsageEvent): void {
-    this.aiCalls = toSafeNumberNanos(BigInt(this.aiCalls) + 1n);
-    if (!event.usageComplete) {
-      this.unmeteredAiCalls = toSafeNumberNanos(BigInt(this.unmeteredAiCalls) + 1n);
+    if (typeof event.providerId !== 'string' || !event.providerId.trim()) {
+      throw new SpendValueError('providerId must be a non-empty string');
     }
-    if (event.pricingStale) {
-      this.stalePricedAiCalls = toSafeNumberNanos(BigInt(this.stalePricedAiCalls) + 1n);
+    if (typeof event.modelId !== 'string' || !event.modelId.trim()) {
+      throw new SpendValueError('modelId must be a non-empty string');
     }
-    if (typeof event.providerId === 'string' && event.providerId.trim()) {
-      this.providerId = event.providerId.trim();
-    }
-    if (typeof event.modelId === 'string' && event.modelId.trim()) {
-      this.modelId = event.modelId.trim();
-    }
-    this.inputTokens = toSafeNumberNanos(
-      BigInt(this.inputTokens) + BigInt(assertNonNegativeCounter(event.inputTokens, 'inputTokens'))
+    const providerId = event.providerId.trim();
+    const modelId = event.modelId.trim();
+
+    const inputTokensDelta = assertNonNegativeCounter(event.inputTokens, 'inputTokens');
+    const outputTokensDelta = assertNonNegativeCounter(event.outputTokens, 'outputTokens');
+    const cacheReadDelta = assertNonNegativeCounter(
+      event.cacheReadInputTokens,
+      'cacheReadInputTokens'
     );
-    this.outputTokens = toSafeNumberNanos(
-      BigInt(this.outputTokens) + BigInt(assertNonNegativeCounter(event.outputTokens, 'outputTokens'))
+    const cacheWriteDelta = assertNonNegativeCounter(
+      event.cacheWriteInputTokens,
+      'cacheWriteInputTokens'
     );
-    this.cacheReadInputTokens = toSafeNumberNanos(
-      BigInt(this.cacheReadInputTokens) +
-        BigInt(assertNonNegativeCounter(event.cacheReadInputTokens, 'cacheReadInputTokens'))
+    const costNanosDelta = assertNonNegativeCounter(event.costNanos, 'costNanos');
+
+    const nextAiCalls = toSafeNumberNanos(BigInt(this.aiCalls) + 1n);
+    const nextUnmeteredAiCalls = !event.usageComplete
+      ? toSafeNumberNanos(BigInt(this.unmeteredAiCalls) + 1n)
+      : this.unmeteredAiCalls;
+    const nextStalePricedAiCalls = event.pricingStale
+      ? toSafeNumberNanos(BigInt(this.stalePricedAiCalls) + 1n)
+      : this.stalePricedAiCalls;
+    const nextInputTokens = toSafeNumberNanos(BigInt(this.inputTokens) + BigInt(inputTokensDelta));
+    const nextOutputTokens = toSafeNumberNanos(BigInt(this.outputTokens) + BigInt(outputTokensDelta));
+    const nextCacheReadInputTokens = toSafeNumberNanos(
+      BigInt(this.cacheReadInputTokens) + BigInt(cacheReadDelta)
     );
-    this.cacheWriteInputTokens = toSafeNumberNanos(
-      BigInt(this.cacheWriteInputTokens) +
-        BigInt(assertNonNegativeCounter(event.cacheWriteInputTokens, 'cacheWriteInputTokens'))
+    const nextCacheWriteInputTokens = toSafeNumberNanos(
+      BigInt(this.cacheWriteInputTokens) + BigInt(cacheWriteDelta)
     );
-    this.aiCostNanosBig += BigInt(assertNonNegativeCounter(event.costNanos, 'costNanos'));
+    const nextAiCostNanosBig = this.aiCostNanosBig + BigInt(costNanosDelta);
+
+    this.aiCalls = nextAiCalls;
+    this.unmeteredAiCalls = nextUnmeteredAiCalls;
+    this.stalePricedAiCalls = nextStalePricedAiCalls;
+    this.providerId = providerId;
+    this.modelId = modelId;
+    this.inputTokens = nextInputTokens;
+    this.outputTokens = nextOutputTokens;
+    this.cacheReadInputTokens = nextCacheReadInputTokens;
+    this.cacheWriteInputTokens = nextCacheWriteInputTokens;
+    this.aiCostNanosBig = nextAiCostNanosBig;
   }
 
   public addToolUsage(event: ToolUsageEvent): void {
-    if (event.toolName === 'resolve_and_standardize_place' || event.provider === 'google_places') {
-      this.googlePlacesCalls = toSafeNumberNanos(BigInt(this.googlePlacesCalls) + 1n);
-    } else if (event.toolName === 'search_web' || event.provider === 'brave_search') {
-      this.braveSearchCalls = toSafeNumberNanos(BigInt(this.braveSearchCalls) + 1n);
+    const costNanosDelta = assertNonNegativeCounter(event.costNanos, 'toolCostNanos');
+    const isPlaces =
+      event.toolName === 'resolve_and_standardize_place' && event.provider === 'google_places';
+    const isBrave = event.toolName === 'search_web' && event.provider === 'brave_search';
+    if (!isPlaces && !isBrave) {
+      throw new SpendValueError(
+        `Unsupported or mismatched paid tool usage event: ${String(event.toolName)} / ${String(event.provider)}`
+      );
     }
-    this.toolCostNanosBig += BigInt(assertNonNegativeCounter(event.costNanos, 'toolCostNanos'));
+
+    if (isPlaces) {
+      const nextGooglePlacesCalls = toSafeNumberNanos(BigInt(this.googlePlacesCalls) + 1n);
+      this.googlePlacesCalls = nextGooglePlacesCalls;
+    } else {
+      const nextBraveSearchCalls = toSafeNumberNanos(BigInt(this.braveSearchCalls) + 1n);
+      this.braveSearchCalls = nextBraveSearchCalls;
+    }
+    this.toolCostNanosBig += BigInt(costNanosDelta);
   }
 
   public recordS3GetOrHeadOp(): void {
@@ -334,11 +371,11 @@ export class ActiveSpendTurnContext implements SpendTurnContext {
       ? 'error'
       : 'success';
 
-    const record = this.buildTurnRecord(effectiveStatus);
     const email = this.email;
 
     this.flushPromise = (async (): Promise<SpendTurnRecord | null> => {
       try {
+        const record = this.buildTurnRecord(effectiveStatus);
         await ledgerService.recordTurn(email, record, {
           lockTimeoutMs: SPEND_LEDGER_LOCK_TIMEOUT_MS,
         });
@@ -346,19 +383,19 @@ export class ActiveSpendTurnContext implements SpendTurnContext {
       } catch (err: unknown) {
         const errName = err instanceof Error ? err.name : 'UnknownError';
         const message = err instanceof Error ? err.message : String(err);
-        if (errName === 'LockTimeoutError') {
+        if (err instanceof LockTimeoutError) {
           logger?.warn(
-            { err, turnId: record.turnId, operation: record.operation, email },
+            { err, turnId: this.turnId, operation: this.operation, email },
             `Spend ledger lock timeout after ${SPEND_LEDGER_LOCK_TIMEOUT_MS}ms: ${message}`
           );
-        } else if (errName === 'SpendConfigError' || errName === 'SpendValueError') {
+        } else if (err instanceof SpendConfigError || err instanceof SpendValueError) {
           logger?.error(
-            { err, errName, turnId: record.turnId, operation: record.operation, email },
+            { err, errName, turnId: this.turnId, operation: this.operation, email },
             `Spend ledger validation/config failure (${errName}): ${message}`
           );
         } else {
           logger?.error(
-            { err, turnId: record.turnId, operation: record.operation, email },
+            { err, turnId: this.turnId, operation: this.operation, email },
             `Failed to persist spend turn record: ${message}`
           );
         }

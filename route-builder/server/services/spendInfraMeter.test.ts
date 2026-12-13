@@ -6,9 +6,12 @@ import {
   runWithSpendTurnContext,
   SPEND_LEDGER_LOCK_TIMEOUT_MS,
 } from './spendInfraMeter.js';
-import type { ISpendLedgerService } from './spendLedgerService.js';
-import { LockTimeoutError } from './itineraryStorageService.js';
-import { createEmptyUserSpendLedger } from './spendLedgerService.js';
+import {
+  DEFAULT_SPEND_LOCK_TIMEOUT_MS,
+  createEmptyUserSpendLedger,
+  type ISpendLedgerService,
+} from './spendLedgerService.js';
+import { LockTimeoutError } from './userJsonStore.js';
 import { SpendConfigError, SpendValueError } from './spendMath.js';
 
 describe('spendInfraMeter', () => {
@@ -37,14 +40,36 @@ describe('spendInfraMeter', () => {
     expect(resolveTrackedSpendOperation('GET', '/api/routing/route')).toBeNull();
   });
 
-  it('throws SpendValueError on negative or non-integer counter inputs', () => {
+  it('shares DEFAULT_SPEND_LOCK_TIMEOUT_MS and validates addAiUsage atomically without partial mutation', () => {
+    expect(SPEND_LEDGER_LOCK_TIMEOUT_MS).toBe(DEFAULT_SPEND_LOCK_TIMEOUT_MS);
+
     const ctx = new ActiveSpendTurnContext({
       operation: 'copilot_alert',
       environment: 'local',
     });
 
-    expect(() =>
-      ctx.addAiUsage({
+    const badEvents = [
+      {
+        providerId: '',
+        modelId: '~anthropic/claude-haiku-latest',
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadInputTokens: 0,
+        cacheWriteInputTokens: 0,
+        costNanos: 100,
+        usageComplete: true,
+      },
+      {
+        providerId: 'openrouter',
+        modelId: '   ',
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadInputTokens: 0,
+        cacheWriteInputTokens: 0,
+        costNanos: 100,
+        usageComplete: true,
+      },
+      {
         providerId: 'openrouter',
         modelId: '~anthropic/claude-haiku-latest',
         inputTokens: -1,
@@ -53,11 +78,8 @@ describe('spendInfraMeter', () => {
         cacheWriteInputTokens: 0,
         costNanos: 0,
         usageComplete: true,
-      })
-    ).toThrow(SpendValueError);
-
-    expect(() =>
-      ctx.addAiUsage({
+      },
+      {
         providerId: 'openrouter',
         modelId: '~anthropic/claude-haiku-latest',
         inputTokens: 10,
@@ -66,8 +88,170 @@ describe('spendInfraMeter', () => {
         cacheWriteInputTokens: 0,
         costNanos: 0,
         usageComplete: true,
+      },
+      {
+        providerId: 'openrouter',
+        modelId: '~anthropic/claude-haiku-latest',
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadInputTokens: -2,
+        cacheWriteInputTokens: 0,
+        costNanos: 100,
+        usageComplete: false,
+        pricingStale: true,
+      },
+      {
+        providerId: 'openrouter',
+        modelId: '~anthropic/claude-haiku-latest',
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadInputTokens: 0,
+        cacheWriteInputTokens: -3,
+        costNanos: 100,
+        usageComplete: false,
+        pricingStale: true,
+      },
+      {
+        providerId: 'openrouter',
+        modelId: '~anthropic/claude-haiku-latest',
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadInputTokens: 0,
+        cacheWriteInputTokens: 0,
+        costNanos: -5,
+        usageComplete: false,
+        pricingStale: true,
+      },
+    ];
+
+    for (const bad of badEvents) {
+      expect(() => ctx.addAiUsage(bad)).toThrow(SpendValueError);
+    }
+
+    // Atomic: failed validations must leave all counters at zero
+    const clean = ctx.buildTurnRecord('success');
+    expect(clean.aiCalls).toBe(0);
+    expect(clean.unmeteredAiCalls).toBe(0);
+    expect(clean.stalePricedAiCalls).toBe(0);
+    expect(clean.inputTokens).toBe(0);
+    expect(clean.outputTokens).toBe(0);
+    expect(clean.cacheReadInputTokens).toBe(0);
+    expect(clean.cacheWriteInputTokens).toBe(0);
+    expect(clean.aiCostNanos).toBe(0);
+    expect(clean.providerId).toBeUndefined();
+    expect(clean.modelId).toBeUndefined();
+
+    // Valid multi-call accumulation (including unmetered + stale + cache write tokens)
+    ctx.addAiUsage({
+      providerId: ' openrouter ',
+      modelId: ' ~google/gemini-hydrogen-latest ',
+      inputTokens: 100,
+      outputTokens: 20,
+      cacheReadInputTokens: 15,
+      cacheWriteInputTokens: 5,
+      costNanos: 1_250,
+      pricingStale: true,
+      usageComplete: true,
+    });
+    ctx.addAiUsage({
+      providerId: 'openrouter',
+      modelId: '~google/gemini-hydrogen-latest',
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadInputTokens: 0,
+      cacheWriteInputTokens: 0,
+      costNanos: 0,
+      usageComplete: false,
+    });
+
+    const afterValid = ctx.buildTurnRecord('success');
+    expect(afterValid).toMatchObject({
+      providerId: 'openrouter',
+      modelId: '~google/gemini-hydrogen-latest',
+      aiCalls: 2,
+      unmeteredAiCalls: 1,
+      stalePricedAiCalls: 1,
+      inputTokens: 100,
+      outputTokens: 20,
+      cacheReadInputTokens: 15,
+      cacheWriteInputTokens: 5,
+      aiCostNanos: 1_250,
+    });
+  });
+
+  it('validates addToolUsage pairs and cost atomically and floors addResponseBytes safely', () => {
+    const ctx = new ActiveSpendTurnContext({
+      operation: 'scout_chat',
+      environment: 'cloud',
+    });
+
+    expect(() =>
+      ctx.addToolUsage({
+        toolName: 'search_web',
+        provider: 'google_places',
+        costNanos: 5_000_000,
       })
     ).toThrow(SpendValueError);
+
+    expect(() =>
+      ctx.addToolUsage({
+        toolName: 'resolve_and_standardize_place',
+        provider: 'brave_search',
+        costNanos: 35_000_000,
+      })
+    ).toThrow(SpendValueError);
+
+    expect(() =>
+      ctx.addToolUsage({
+        toolName: 'unknown_tool' as 'search_web',
+        provider: 'brave_search',
+        costNanos: 100,
+      })
+    ).toThrow(SpendValueError);
+
+    expect(() =>
+      ctx.addToolUsage({
+        toolName: 'search_web',
+        provider: 'brave_search',
+        costNanos: -1,
+      })
+    ).toThrow(SpendValueError);
+
+    expect(() =>
+      ctx.addToolUsage({
+        toolName: 'resolve_and_standardize_place',
+        provider: 'google_places',
+        costNanos: 1.25,
+      })
+    ).toThrow(SpendValueError);
+
+    const zeroSnapshot = ctx.buildTurnRecord('success');
+    expect(zeroSnapshot.googlePlacesCalls).toBe(0);
+    expect(zeroSnapshot.braveSearchCalls).toBe(0);
+    expect(zeroSnapshot.toolCostNanos).toBe(0);
+
+    ctx.addToolUsage({
+      toolName: 'resolve_and_standardize_place',
+      provider: 'google_places',
+      costNanos: 35_000_000,
+    });
+    ctx.addToolUsage({
+      toolName: 'search_web',
+      provider: 'brave_search',
+      costNanos: 5_000_000,
+    });
+
+    ctx.addResponseBytes(-100);
+    ctx.addResponseBytes(0);
+    ctx.addResponseBytes(Number.NaN);
+    ctx.addResponseBytes(Number.POSITIVE_INFINITY);
+    ctx.addResponseBytes(10.9);
+
+    const populated = ctx.buildTurnRecord('success');
+    expect(populated.googlePlacesCalls).toBe(1);
+    expect(populated.braveSearchCalls).toBe(1);
+    expect(populated.toolCostNanos).toBe(40_000_000);
+    expect(populated.infra.cloudFrontEgressBytes).toBe(10);
   });
 
   it('computes exact cloud infrastructure nanodollars using list rates', () => {
@@ -186,9 +370,37 @@ describe('spendInfraMeter', () => {
     expect(third?.turnId).toBe(ctx.turnId);
   });
 
-  it('swallows and logs LockTimeoutError, SpendConfigError, SpendValueError, and generic errors cleanly', async () => {
+  it('enforces TurnStatus precedence and swallows/logs LockTimeoutError, SpendConfigError, SpendValueError, buildTurnRecord overflow, and generic errors cleanly', async () => {
     const warn = vi.fn();
     const error = vi.fn();
+
+    // Status precedence: markAborted > error; markError > success; 'aborted' arg > markError
+    const recordedStatuses: string[] = [];
+    const statusLedger: ISpendLedgerService = {
+      getLedger: vi.fn(),
+      recordTurn: vi.fn().mockImplementation(async (_email, turn) => {
+        recordedStatuses.push(turn.status);
+        return createEmptyUserSpendLedger('driver@example.com');
+      }),
+    };
+
+    const abortedCtx = new ActiveSpendTurnContext({ operation: 'scout_chat', environment: 'local' });
+    abortedCtx.setEmail('driver@example.com');
+    abortedCtx.markError();
+    abortedCtx.markAborted();
+    await abortedCtx.flushOnce('success', statusLedger);
+
+    const errCtx = new ActiveSpendTurnContext({ operation: 'scout_chat', environment: 'local' });
+    errCtx.setEmail('driver@example.com');
+    errCtx.markError();
+    await errCtx.flushOnce('success', statusLedger);
+
+    const argAbortedCtx = new ActiveSpendTurnContext({ operation: 'scout_chat', environment: 'local' });
+    argAbortedCtx.setEmail('driver@example.com');
+    argAbortedCtx.markError();
+    await argAbortedCtx.flushOnce('aborted', statusLedger);
+
+    expect(recordedStatuses).toEqual(['aborted', 'error', 'aborted']);
 
     for (const thrown of [
       new LockTimeoutError('lock busy'),
@@ -212,6 +424,42 @@ describe('spendInfraMeter', () => {
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledTimes(3);
+
+    // buildTurnRecord overflow inside flushOnce never throws synchronously and logs SpendConfigError
+    const overflowCtx = new ActiveSpendTurnContext({
+      operation: 'copilot_alert',
+      environment: 'local',
+    });
+    overflowCtx.setEmail('driver@example.com');
+    overflowCtx.addAiUsage({
+      providerId: 'openrouter',
+      modelId: '~anthropic/claude-haiku-latest',
+      inputTokens: 1,
+      outputTokens: 1,
+      cacheReadInputTokens: 0,
+      cacheWriteInputTokens: 0,
+      costNanos: Number.MAX_SAFE_INTEGER,
+      usageComplete: true,
+    });
+    overflowCtx.addAiUsage({
+      providerId: 'openrouter',
+      modelId: '~anthropic/claude-haiku-latest',
+      inputTokens: 1,
+      outputTokens: 1,
+      cacheReadInputTokens: 0,
+      cacheWriteInputTokens: 0,
+      costNanos: 1,
+      usageComplete: true,
+    });
+    const unusedRecordTurn = vi.fn();
+    const overflowRes = await overflowCtx.flushOnce(
+      'success',
+      { getLedger: vi.fn(), recordTurn: unusedRecordTurn },
+      { warn, error }
+    );
+    expect(overflowRes).toBeNull();
+    expect(unusedRecordTurn).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(4);
   });
 
   it('isolates AsyncLocalStorage stores across concurrent async flows', async () => {
