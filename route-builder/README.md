@@ -13,7 +13,7 @@ A full-stack, desktop-first itinerary planning and authoring studio for **Roadtr
 * **Multi-Stop Google Maps Navigation Links:** Constructs Google Maps driving URLs with route-shaping waypoints to prevent Google Maps from rerouting onto standard highways. Routes exceeding 9 intermediate stops are automatically partitioned into continuous driving legs with dedicated QR codes.
 * **1-Click Device Handoff:** Directly push itineraries to connected Android phones over ADB, download via local Wi-Fi QR codes, or export JSON files for Android Storage Access Framework (SAF) import.
 * **Atomic Cloud & Local Persistence:** Multi-day itineraries are persisted either in Amazon S3 (`users/{email}/itineraries/*.json`) with conditional write safety (`If-Match` / `If-None-Match` & `ETag`) when `S3_STORAGE_BUCKET` is configured, or on local disk (`itineraries/*.json`) for isolated offline development.
-* **Compact Account Controls:** The single-row header keeps planning actions in view. Click your avatar or initials in the top-right for your name, email, and Sign out; the popover also supports keyboard navigation.
+* **Compact Account Controls:** The single-row header keeps planning actions in view. Click your avatar or initials in the top-right for your name, email, **Total Spend** (opening the read-only **Usage & Spend** breakdown modal), Settings, and Sign out; the popover also supports keyboard navigation. Route Scout also displays a live per-session spend summary in its drawer footer.
 
 ---
 
@@ -122,6 +122,7 @@ The application works with zero configuration by default in an AWS environment. 
 | `GOOGLE_PLACES_API_KEY` | *(None)* | Google Places API (New) key for Route Scout `resolve_and_standardize_place` tool (or resolved at runtime from SSM SecureString `/roadtrip-copilot/google-places-api-key`). |
 | `BRAVE_SEARCH_API_KEY` | *(None)* | Brave Search API key for Route Scout `search_web` tool (or resolved at runtime from SSM SecureString `/roadtrip-copilot/brave-search-api-key`). |
 | `SPEND_LEDGER_LOCAL_DIR` | `../itineraries/.spend` | Directory for local per-user spend ledgers when `S3_STORAGE_BUCKET` is unset. |
+| `SPEND_RECOVERY_FACTOR` | `1.25` | Optional display-only recovery multiplier (`>= 1.0`) applied at read time for UI spend summaries (persisted `spend.json` stays raw list rates). |
 | `GOOGLE_PLACES_COST_USD` | `0.035` | Optional per-call USD list rate override for Google Places HTTP 2xx tool calls. |
 | `BRAVE_SEARCH_COST_USD` | `0.005` | Optional per-call USD list rate override for Brave Search HTTP 2xx tool calls. |
 | `LAMBDA_GB_SECOND_USD` | `0.0000166667` | Optional AWS Lambda compute list-rate override (USD per GB-second) in cloud spend metering. |

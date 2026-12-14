@@ -10,7 +10,12 @@ import {
   type AiHarnessAdapter,
 } from '../services/ai/aiService.js';
 import { ScoutService } from '../services/scout/scoutService.js';
+import {
+  createEmptyUserSpendLedger,
+  type ISpendLedgerService,
+} from '../services/spendLedgerService.js';
 import type { ScoutChatResponse, ScoutTripContext } from '../types/scout.js';
+import type { SpendTurnRecord, TurnSpendSnapshot } from '../types/spend.js';
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -79,9 +84,15 @@ interface ScoutFixture {
   sockets: Socket[];
 }
 
-async function createFixture(): Promise<ScoutFixture> {
+async function createFixture(options?: {
+  spendLedgerService?: ISpendLedgerService;
+}): Promise<ScoutFixture> {
   const scout = new ScoutService(new AiService({ adapters: [createTestAdapter()] }));
-  const app = createApp({ logger: false, scoutService: scout });
+  const app = createApp({
+    logger: false,
+    scoutService: scout,
+    ...(options?.spendLedgerService ? { spendLedgerService: options.spendLedgerService } : {}),
+  });
   const sends: number[] = [];
   const sockets: Socket[] = [];
 
@@ -348,7 +359,7 @@ describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
       body: JSON.stringify(chatPayload),
     });
 
-  it('includes exact buffered turnSpend on POST /api/ai/scout/chat JSON responses', async () => {
+  it('includes buffered turnSpend on POST /api/ai/scout/chat JSON responses', async () => {
     const fixture = await createFixture();
     vi.spyOn(fixture.scout, 'resolveModelId').mockResolvedValue('test-scout-model');
     vi.spyOn(fixture.scout, 'chat').mockImplementation(async (_request, options) => {
@@ -448,7 +459,7 @@ describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
     }
   });
 
-  it('includes turnSpend on SSE error events only when AI or tool cost/calls occurred', async () => {
+  it('includes turnSpend on SSE error events whenever turn cost or AI calls occurred', async () => {
     const fixture = await createFixture();
     vi.spyOn(fixture.scout, 'resolveModelId').mockResolvedValue('test-scout-model');
 
@@ -505,6 +516,75 @@ describe('POST /api/ai/scout/chat & /stream turnSpend enrichment', () => {
       expect(emptyErrEvent?.data.turnSpend).toBeUndefined();
     } finally {
       await teardownFixture(fixture);
+    }
+  });
+
+  it('includes infra turnSpend on cloud SSE errors and omits turnSpend on non-stream JSON errors', async () => {
+    const prevBucket = process.env.S3_STORAGE_BUCKET;
+    const flushedRecords: SpendTurnRecord[] = [];
+    const stubLedger: ISpendLedgerService = {
+      getLedger: async (email = 'local-dev@localhost') => createEmptyUserSpendLedger(email),
+      recordTurn: async (email, turn) => {
+        flushedRecords.push(turn);
+        return createEmptyUserSpendLedger(email);
+      },
+    };
+
+    try {
+      // Cloud mode: immediate failure before any AI/tool call still incurs Lambda/CF infra > 0
+      process.env.S3_STORAGE_BUCKET = 'test-cloud-spend-bucket';
+      const cloudFixture = await createFixture({ spendLedgerService: stubLedger });
+      try {
+        vi.spyOn(cloudFixture.scout, 'resolveModelId').mockResolvedValue('test-scout-model');
+        vi.spyOn(cloudFixture.scout, 'chatStream').mockRejectedValueOnce(
+          new Error('Cloud stream failure')
+        );
+
+        const sseRes = await postScout(cloudFixture.port, '/api/ai/scout/chat/stream');
+        expect(sseRes.status).toBe(200);
+        const events = parseSseFrames(await sseRes.text());
+        const errEvent = events.find((e) => e.event === 'error');
+        expect(errEvent?.data.error).toBe('Cloud stream failure');
+
+        const turnSpend = errEvent?.data.turnSpend as TurnSpendSnapshot | undefined;
+        expect(turnSpend).toBeDefined();
+        expect(turnSpend?.aiCalls).toBe(0);
+        expect(turnSpend?.infraCostNanos).toBeGreaterThan(0);
+        expect(turnSpend?.rawTotalCostNanos).toBe(turnSpend?.infraCostNanos);
+
+        // Pre-flush snapshot semantics: flushed record includes post-snapshot duration/egress
+        expect(flushedRecords).toHaveLength(1);
+        expect(flushedRecords[0]?.status).toBe('error');
+        expect(flushedRecords[0]?.infraCostNanos).toBeGreaterThanOrEqual(
+          turnSpend?.infraCostNanos ?? 0
+        );
+      } finally {
+        await teardownFixture(cloudFixture);
+      }
+
+      // Non-stream JSON /chat error contract: omits turnSpend on error replies
+      delete process.env.S3_STORAGE_BUCKET;
+      const jsonErrFixture = await createFixture({ spendLedgerService: stubLedger });
+      try {
+        vi.spyOn(jsonErrFixture.scout, 'resolveModelId').mockResolvedValue('test-scout-model');
+        vi.spyOn(jsonErrFixture.scout, 'chat').mockRejectedValueOnce(
+          new Error('Upstream chat error')
+        );
+
+        const chatErrRes = await postScout(jsonErrFixture.port, '/api/ai/scout/chat');
+        expect(chatErrRes.status).toBe(500);
+        const body = (await chatErrRes.json()) as Record<string, unknown>;
+        expect(body).toEqual({ error: 'Upstream chat error' });
+        expect(body.turnSpend).toBeUndefined();
+      } finally {
+        await teardownFixture(jsonErrFixture);
+      }
+    } finally {
+      if (prevBucket === undefined) {
+        delete process.env.S3_STORAGE_BUCKET;
+      } else {
+        process.env.S3_STORAGE_BUCKET = prevBucket;
+      }
     }
   });
 });

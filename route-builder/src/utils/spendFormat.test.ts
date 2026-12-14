@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AiModelOption } from '../types/ai';
+import type { TurnStatus } from '../types/spend';
 import { makeTurnSpend } from '../test-helpers/spendFixtures';
 import {
   accumulateScoutSessionSpend,
   applyRecoveryFactorNanos,
   calculateBufferNanos,
   formatCount,
+  formatLocalTimestamp,
   formatRecoveryBufferPercent,
   formatSpendOperationLabel,
   formatSpendUsdFromNanos,
@@ -57,13 +59,27 @@ describe('spendFormat utilities', () => {
     expect(calculateBufferNanos(400_000, '1.25')).toBe(100_000);
     expect(calculateBufferNanos(400_000, '1.0')).toBe(0);
 
+    // Client/server parity vectors (must match server/services/spendMath.test.ts)
+    const parityCases: Array<[number, string, number]> = [
+      [0, '1.25', 0],
+      [1, '1.5', 2],
+      [2, '1.25', 3],
+      [3, '1.125', 3],
+      [420_000, '1.25', 525_000],
+      [1_000_000_000, '1.0', 1_000_000_000],
+      [1_000_000_000, '1.125', 1_125_000_000],
+    ];
+    for (const [raw, factor, expected] of parityCases) {
+      expect(applyRecoveryFactorNanos(raw, factor)).toBe(expected);
+    }
+
     expect(formatRecoveryBufferPercent('1.25')).toBe('25%');
     expect(formatRecoveryBufferPercent('1.125')).toBe('12.5%');
     expect(formatRecoveryBufferPercent('1.005')).toBe('0.5%');
     expect(formatRecoveryBufferPercent('1.0')).toBe('0%');
     expect(formatRecoveryBufferPercent('2')).toBe('100%');
 
-    for (const invalid of ['', ' ', '0.99', '-1', 'abc', '1.1234567890']) {
+    for (const invalid of ['', ' ', '0', '0.99', '0.9999999999', '-1', 'abc', '1.1234567890']) {
       expect(() => parseRecoveryFactor(invalid)).toThrow();
     }
   });
@@ -78,6 +94,7 @@ describe('spendFormat utilities', () => {
     expect(formatTurnStatusLabel('success')).toBe('Completed');
     expect(formatTurnStatusLabel('error')).toBe('Error');
     expect(formatTurnStatusLabel('aborted')).toBe('Cancelled');
+    expect(formatTurnStatusLabel('mystery' as TurnStatus)).toBe('Unknown');
   });
 
   it('resolves provider-neutral model display names from catalog or clean fallback', () => {
@@ -138,9 +155,16 @@ describe('spendFormat utilities', () => {
     });
   });
 
-  it('formats counts and UTC calendar labels cleanly', () => {
+  it('formats counts, UTC calendar labels, and local timestamps cleanly', () => {
     expect(formatCount(1234567)).toBe('1,234,567');
+    expect(formatCount(Number.NaN)).toBe('—');
+    expect(formatCount(Number.POSITIVE_INFINITY)).toBe('—');
     expect(formatUtcMonthLabel('2026-12')).toBe('Dec 2026');
     expect(formatUtcDayLabel('2026-12-13')).toBe('Dec 13, 2026');
+    expect(formatLocalTimestamp('')).toBe('');
+    expect(formatLocalTimestamp('not-a-date')).toBe('not-a-date');
+    const formattedTs = formatLocalTimestamp('2026-12-13T10:15:00.000Z');
+    expect(formattedTs).not.toBe('');
+    expect(formattedTs).not.toBe('2026-12-13T10:15:00.000Z');
   });
 });
