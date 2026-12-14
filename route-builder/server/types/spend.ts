@@ -148,7 +148,7 @@ export interface SpendTurnContext {
   addAiUsage(event: AiUsageEvent): void;
   addToolUsage(event: ToolUsageEvent): void;
   snapshotInfra(): InfraUsageMetrics;
-  snapshotTurnSpend?(recoveryFactor?: string): TurnSpendSnapshot;
+  snapshotTurnSpend(recoveryFactor?: string): TurnSpendSnapshot;
 }
 
 export const MAX_RECENT_TURNS = 200;

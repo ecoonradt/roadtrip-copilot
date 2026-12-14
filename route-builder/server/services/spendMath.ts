@@ -99,7 +99,10 @@ function parseRecoveryFactorDecimal(
     throw new SpendConfigError(`${label} must be >= 1.0: ${value}`);
   }
   const wholeNormalized = wholeRaw.replace(/^0+(?=\d)/, '');
-  const normalized = fractionRaw ? `${wholeNormalized}.${fractionRaw}` : wholeNormalized;
+  const fractionNormalized = fractionRaw.replace(/0+$/, '');
+  const normalized = fractionNormalized
+    ? `${wholeNormalized}.${fractionNormalized}`
+    : wholeNormalized;
   return { normalized, numerator, denominator };
 }
 

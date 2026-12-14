@@ -665,7 +665,9 @@ export const SpendDetailsModal: React.FC<SpendDetailsModalProps> = ({
                                     ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                                     : turn.status === 'error'
                                     ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+                                    : turn.status === 'aborted'
+                                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                    : 'bg-slate-700/40 text-slate-300 border-slate-600/50';
 
                                 return (
                                   <div

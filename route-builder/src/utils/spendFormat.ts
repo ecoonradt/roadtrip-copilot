@@ -88,7 +88,7 @@ export function formatSpendUsdFromNanos(nanos: number): string {
 }
 
 export function formatCount(value: number): string {
-  if (!Number.isFinite(value)) return '0';
+  if (!Number.isFinite(value)) return '—';
   return Math.round(value)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -113,7 +113,7 @@ const TURN_STATUS_LABELS: Record<TurnStatus, string> = {
 };
 
 export function formatTurnStatusLabel(status: TurnStatus): string {
-  return TURN_STATUS_LABELS[status] ?? 'Completed';
+  return TURN_STATUS_LABELS[status] ?? 'Unknown';
 }
 
 function stripModelVendorPrefix(modelKeyOrId: string): string {

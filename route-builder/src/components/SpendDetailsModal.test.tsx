@@ -201,4 +201,35 @@ describe('SpendDetailsModal', () => {
     });
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
+
+  it('caps Daily (14d) history at the 14 newest UTC days', () => {
+    const byDay: Record<string, ReturnType<typeof makeSpendBucket>> = {};
+    for (let day = 1; day <= 16; day += 1) {
+      const key = `2026-12-${String(day).padStart(2, '0')}`;
+      byDay[key] = makeSpendBucket({ turns: 1, totalCostNanos: 1_000_000 });
+    }
+
+    const tree = mountModal(
+      <SpendDetailsModal
+        isOpen={true}
+        onClose={vi.fn()}
+        spend={makeSpendResponse({
+          totals: { turns: 16, aiCostNanos: 16_000_000 },
+          byDay,
+        })}
+        models={TEST_MOCK_MODELS}
+      />
+    );
+
+    const dailyBtn = tree.root.find(
+      (n) => n.type === 'button' && nodeText(n) === 'Daily (14d)'
+    );
+    act(() => dailyBtn.props.onClick());
+
+    const text = nodeText(tree.root.find((n) => n.props.role === 'tabpanel'));
+    expect(text).toContain('Dec 16, 2026');
+    expect(text).toContain('Dec 3, 2026');
+    expect(text).not.toContain('Dec 2, 2026');
+    expect(text).not.toContain('Dec 1, 2026');
+  });
 });

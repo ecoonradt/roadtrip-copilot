@@ -84,13 +84,29 @@ describe('spend math', () => {
   it('applies recovery factor with exact BigInt half-up arithmetic and computes billing summaries', () => {
     expect(DEFAULT_SPEND_RECOVERY_FACTOR).toBe('1.25');
     expect(validateRecoveryFactor('01.25')).toBe('1.25');
-    expect(validateRecoveryFactor('1.0')).toBe('1.0');
+    expect(validateRecoveryFactor('1.250')).toBe('1.25');
+    expect(validateRecoveryFactor('01.250')).toBe('1.25');
+    expect(validateRecoveryFactor('1.0')).toBe('1');
     expect(validateRecoveryFactor('1')).toBe('1');
     expect(applyRecoveryFactorNanos(0, '1.25')).toBe(0);
     expect(applyRecoveryFactorNanos(1, '1.5')).toBe(2);
     expect(applyRecoveryFactorNanos(2, '1.25')).toBe(3);
     expect(applyRecoveryFactorNanos(420_000, '1.25')).toBe(525_000);
     expect(applyRecoveryFactorNanos(1_000_000_000, '1.0')).toBe(1_000_000_000);
+
+    // Client/server parity vectors (must match src/utils/spendFormat.test.ts)
+    const parityCases: Array<[number, string, number]> = [
+      [0, '1.25', 0],
+      [1, '1.5', 2],
+      [2, '1.25', 3],
+      [3, '1.125', 3],
+      [420_000, '1.25', 525_000],
+      [1_000_000_000, '1.0', 1_000_000_000],
+      [1_000_000_000, '1.125', 1_125_000_000],
+    ];
+    for (const [raw, factor, expected] of parityCases) {
+      expect(applyRecoveryFactorNanos(raw, factor)).toBe(expected);
+    }
 
     expect(calculateSpendBillingSummary(420_000, '1.25')).toEqual({
       recoveryFactor: '1.25',

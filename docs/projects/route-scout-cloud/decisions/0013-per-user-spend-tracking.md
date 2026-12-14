@@ -26,7 +26,7 @@ At the same time, the application's AI layer is built around the provider-neutra
 * **Encapsulated Adapter Cost Resolution:** Each `AiHarnessAdapter` computes exact integer nanodollars internally—`OpenRouterHarnessAdapter` reads `usage.cost` directly from OpenRouter's completion/streaming responses (`stream_options: { include_usage: true }`) without adding latency or maintaining external price-list scrapers.
 * **True Marginal Unit Costs (List-Rate Valuation):** All AI, tool, and infrastructure usage must be valued at standard list rates (using exact integer nanodollars, $1\text{ USD} = 10^9\text{ nanos}$) rather than subtracting monthly free tiers or promotional credits.
 * **Zero-Drop Turn Accounting & Simple Atomic Storage:** Usage incurred during a turn—including earlier iterations of a multi-step tool loop or calls that subsequently fail output validation or abort—must be captured and persisted atomically to a single human-readable per-user JSON ledger (`users/{email}/spend.json` in S3; `itineraries/.spend/{safeEmail}.json` in local dev) following [ADR-0003](0003-s3-atomic-json-persistence.md).
-* **Zero Web Studio UI Clutter:** Spend inspection is served via an authenticated `GET /api/spend` endpoint and a terminal helper script (`scripts/check_spend.sh`).
+* **Lightweight Read-Only Web Studio Visibility & Raw Ledger Fidelity:** Spend inspection is served via an authenticated `GET /api/spend` endpoint, a terminal helper script (`scripts/check_spend.sh`), and a lightweight read-only Web Studio UI (Account popover Total Spend, `SpendDetailsModal`, and the Route Scout session footer). Persisted `spend.json` ledgers strictly retain raw standard list-rate nanodollars, while read-time API and UI summaries apply a configurable display-only fee & overhead recovery buffer (`SPEND_RECOVERY_FACTOR`, default `1.25` as a provisional estimate for provider top-up fees, payment processing, and platform overhead—with no wallet or actual billing yet).
 
 ## 3. Considered Options
 
@@ -54,9 +54,10 @@ Chosen Option: **Option C**.
    * At the completion of each tracked request (`finally` block), the accumulated AI usage events, paid tool calls, and request infrastructure metrics (elapsed handler duration, S3 command counts, and response payload bytes) are merged into `users/{email}/spend.json` in S3 using `ETag` conditional writes (`If-Match` / `If-None-Match`) and `KeyedMutex` (or `itineraries/.spend/{safeEmail}.json` in local dev).
    * The ledger maintains lifetime `totals`, `byMonth` (`YYYY-MM`), `byDay` (`YYYY-MM-DD`), `byModel`, `byOperation`, and bounded `recentTurns` (last 200 turns).
 
-5. **Inspection Surface (`GET /api/spend` & `scripts/check_spend.sh`):**
-   * `GET /api/spend` (protected by `authGuard`) returns the authenticated user's `UserSpendLedger`.
-   * `scripts/check_spend.sh` (`npm run spend`) formats cloud or `--local` spend in the terminal and supports optional `--aws-bill` (Cost Explorer `UnblendedCost` vs. `NetUnblendedCost` comparison) and `--aws-metrics` (CloudWatch/S3/ECR summary) flags.
+5. **Inspection Surface (`GET /api/spend`, Read-Only Web Studio UI & `scripts/check_spend.sh`):**
+   * `GET /api/spend` (protected by `authGuard`) returns the authenticated user's raw `UserSpendLedger` alongside a read-time `billing` summary applying `SPEND_RECOVERY_FACTOR` (`1.25` default provisional display-only estimate; `spend.json` itself remains raw list-rate).
+   * The Web Studio surfaces read-only spend visibility in the Account popover (`Total Spend`), `SpendDetailsModal` (lifetime/monthly/daily estimates, 4 cost pillars, per-feature/per-model/recent-activity tabs), and the Route Scout session footer (`turnSpend` snapshot attached to Scout responses/SSE events).
+   * `scripts/check_spend.sh` (`npm run spend`) formats cloud or `--local` raw list-rate spend in the terminal for calibration and supports optional `--aws-bill` (Cost Explorer `UnblendedCost` vs. `NetUnblendedCost` comparison) and `--aws-metrics` (CloudWatch/S3/ECR summary) flags.
 
 ## 5. Implementation Notes & Code Touchpoints
 
@@ -65,3 +66,4 @@ Chosen Option: **Option C**.
 * OpenRouter usage metering: `route-builder/server/services/ai/openrouter/openrouterService.ts`
 * Ledger & instrumentation: `route-builder/server/services/spendLedgerService.ts`, `route-builder/server/services/ai/aiService.ts`, `route-builder/server/services/scout/scoutService.ts`, `route-builder/server/services/scout/scoutTools.ts`, `route-builder/server/services/itineraryStorageService.ts`
 * Inspection API & script: `route-builder/server/routes/spend.ts`, `scripts/check_spend.sh`
+* Read-only Web Studio spend UI: `route-builder/src/utils/spendFormat.ts`, `route-builder/src/components/SpendDetailsModal.tsx`, `route-builder/src/components/AccountMenu.tsx`, `route-builder/src/components/RouteScoutDrawer.tsx`

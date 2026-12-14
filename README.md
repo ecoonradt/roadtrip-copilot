@@ -182,7 +182,7 @@ The Route Builder Web Studio can also be deployed to AWS as a serverless applica
   ```bash
   ./scripts/check_spend.sh --cloud   # or --local, --json, --aws-bill, --aws-metrics
   ```
-  Inspects per-user AI, paid grounding tool, and AWS infrastructure list-rate totals from S3 (`users/{safeEmail}/spend.json`) or local dev storage, optionally alongside AWS Cost Explorer billing and CloudWatch/S3/ECR diagnostics.
+  Inspects per-user AI, paid grounding tool, and AWS infrastructure raw list-rate totals from S3 (`users/{safeEmail}/spend.json`) or local dev storage, optionally alongside AWS Cost Explorer billing and CloudWatch/S3/ECR diagnostics. The Web Studio also surfaces read-only lifetime and Route Scout session spend (including a configurable display-only fee & overhead buffer) via **Account → Total Spend / Usage & Spend** and the Route Scout drawer footer.
 * **On-Demand Cloud Deployment:**
   ```bash
   ./scripts/deploy_cloud.sh

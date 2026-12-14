@@ -6,6 +6,15 @@ import type {
 } from '../types/spend';
 import { applyRecoveryFactorNanos } from '../utils/spendFormat';
 
+const NANOS_PER_USD_BIG = 1_000_000_000n;
+
+function formatFixtureUsd(nanos: number): string {
+  const big = BigInt(nanos);
+  const whole = big / NANOS_PER_USD_BIG;
+  const frac = (big % NANOS_PER_USD_BIG).toString().padStart(9, '0');
+  return `${whole.toString()}.${frac}`;
+}
+
 export function makeSpendBucket(
   overrides: Partial<SpendBreakdownBucket> = {}
 ): SpendBreakdownBucket {
@@ -37,10 +46,10 @@ export function makeSpendBucket(
     toolCostNanos,
     infraCostNanos,
     totalCostNanos,
-    aiCostUsd: (aiCostNanos / 1_000_000_000).toFixed(6),
-    toolCostUsd: (toolCostNanos / 1_000_000_000).toFixed(6),
-    infraCostUsd: (infraCostNanos / 1_000_000_000).toFixed(6),
-    totalCostUsd: (totalCostNanos / 1_000_000_000).toFixed(6),
+    aiCostUsd: formatFixtureUsd(aiCostNanos),
+    toolCostUsd: formatFixtureUsd(toolCostNanos),
+    infraCostUsd: formatFixtureUsd(infraCostNanos),
+    totalCostUsd: formatFixtureUsd(totalCostNanos),
     ...overrides,
   };
 }
@@ -49,7 +58,9 @@ export function makeSpendTurn(
   index: number,
   overrides: Partial<SpendTurnRecord> = {}
 ): SpendTurnRecord {
-  const sec = String(index % 60).padStart(2, '0');
+  const timestamp = new Date(
+    Date.UTC(2026, 11, 13, 10, 15, 59) - Math.max(0, index - 1) * 1000
+  ).toISOString();
   const aiCostNanos = overrides.aiCostNanos ?? 5_000_000;
   const toolCostNanos = overrides.toolCostNanos ?? 4_000_000;
   const infraCostNanos = overrides.infraCostNanos ?? 1_000_000;
@@ -58,7 +69,7 @@ export function makeSpendTurn(
 
   return {
     turnId: `turn_${index}`,
-    timestamp: `2026-12-13T10:15:${sec}.000Z`,
+    timestamp,
     operation: 'scout_chat',
     status: 'success',
     providerId: 'openrouter',
@@ -86,7 +97,7 @@ export function makeSpendTurn(
     toolCostNanos,
     infraCostNanos,
     totalCostNanos,
-    totalCostUsd: (totalCostNanos / 1_000_000_000).toFixed(6),
+    totalCostUsd: formatFixtureUsd(totalCostNanos),
     ...overrides,
   };
 }
@@ -115,7 +126,7 @@ export function makeTurnSpend(
     billedTotalCostNanos,
     billedTotalCostUsd:
       overrides.billedTotalCostUsd ??
-      (billedTotalCostNanos / 1_000_000_000).toFixed(6),
+      formatFixtureUsd(billedTotalCostNanos),
     recoveryFactor,
     aiCalls: 1,
     unmeteredAiCalls: 0,
@@ -164,11 +175,11 @@ export function makeSpendResponse(
     billing: {
       recoveryFactor,
       rawTotalCostNanos,
-      rawTotalCostUsd: (rawTotalCostNanos / 1_000_000_000).toFixed(6),
+      rawTotalCostUsd: formatFixtureUsd(rawTotalCostNanos),
       bufferCostNanos,
-      bufferCostUsd: (bufferCostNanos / 1_000_000_000).toFixed(6),
+      bufferCostUsd: formatFixtureUsd(bufferCostNanos),
       billedTotalCostNanos,
-      billedTotalCostUsd: (billedTotalCostNanos / 1_000_000_000).toFixed(6),
+      billedTotalCostUsd: formatFixtureUsd(billedTotalCostNanos),
     },
   };
 }
