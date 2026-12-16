@@ -106,7 +106,7 @@ roadtrip-copilot/
 │   │   ├── App.tsx            # Main application layout, auth gate & state coordinator
 │   │   ├── test-helpers/      # Shared UI test fixtures and mock harnesses (testHarness.tsx, spendFixtures.ts)
 │   │   ├── integration-tests/ # Cross-component React workflow tests (mounted App state cascades)
-│   │   ├── components/        # AppHeader, AccountMenu, AuthGateScreen, DayTabBar, RouteSelectorModal, SettingsModal, SpendDetailsModal, MapCanvas, TimelineSidebar, SearchBar, EditWaypointModal, ExportModal, RouteScoutDrawer, InlineEdit
+│   │   ├── components/        # AppHeader, AccountMenu, AuthGateScreen, DayTabBar, RouteSelectorModal, SettingsModal, SpendDetailsModal, MapCanvas, TimelineSidebar, SearchBar, EditWaypointModal, ExportModal, RouteScoutDrawer, ScoutModelPicker, InlineEdit
 │   │   ├── engine/            # cascade.ts (math cascade), googleMapsUrl.ts (chunking), export.ts (V2 JSON), itineraryParser.ts (multi-day import), sampleTrip.ts (in-code sample route factory)
 │   │   ├── services/          # api.ts (HTTP client), aiQueue.ts (concurrency queue)
 │   │   ├── utils/             # itinerarySession.ts (stable trip session identity), aiModels.ts (provider-grouped model sorting), spendFormat.ts (exact nanodollar spend formatting and recovery buffer helpers)

@@ -69,17 +69,7 @@ export function formatSpendUsdFromNanos(nanos: number): string {
   if (!Number.isInteger(nanos) || nanos < 0 || !Number.isSafeInteger(nanos)) {
     throw new Error(`Spend amount must be a non-negative safe integer: ${nanos}`);
   }
-  if (nanos === 0) {
-    return '$0.00';
-  }
   const nanosBig = BigInt(nanos);
-  const tenThousandths = (nanosBig + 50_000n) / 100_000n;
-  if (tenThousandths === 0n) {
-    return '<$0.0001';
-  }
-  if (tenThousandths < 100n) {
-    return `$0.${tenThousandths.toString().padStart(4, '0')}`;
-  }
   const cents = (nanosBig + 5_000_000n) / 10_000_000n;
   const dollars = cents / 100n;
   const remCents = (cents % 100n).toString().padStart(2, '0');

@@ -27,6 +27,9 @@ vi.mock('react-dom', async () => {
 const act = renderer.act;
 const create = renderer.create;
 
+const textOf = (node: ReactTestInstance): string =>
+  node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+
 const sampleWaypoint: WaypointContext = {
   id: 'wp_sedona_bell_rock',
   name: 'Sedona Red Rock Vistas (Bell Rock)',
@@ -96,7 +99,7 @@ describe('Route Scout Drawer & UI Controls', () => {
         mounted.length = 0;
       });
 
-      it('renders <RouteScoutDrawer> with Route Scout AI Model selector containing only scout / both models and triggers onChange', () => {
+      it('renders <RouteScoutDrawer> with rich Route Scout AI Model picker containing only scout / both models, pricing, and triggers onSelectModel', () => {
         const onSelectScoutModel = vi.fn();
         let app!: ReactTestRenderer;
 
@@ -116,39 +119,64 @@ describe('Route Scout Drawer & UI Controls', () => {
               onPreviewCoordinate={vi.fn()}
               aiModels={TEST_MOCK_MODELS}
               selectedModelId="google/gemini-4-hydrogen"
+              defaultModelId="google/gemini-4-hydrogen"
               onSelectModel={onSelectScoutModel}
             />
           );
         });
         mounted.push(app);
 
-        // Find the select element by aria-label
-        const select = app.root.findByProps({ 'aria-label': 'Route Scout AI Model' });
-        expect(select).toBeDefined();
-        expect(select.props.value).toBe('google/gemini-4-hydrogen');
+        const pickerTrigger = app.root.findByProps({
+          role: 'combobox',
+          'aria-label': 'Route Scout AI Model',
+        });
+        expect(pickerTrigger).toBeDefined();
+        expect(textOf(pickerTrigger)).toContain('Gemini 4 Hydrogen');
+        expect(pickerTrigger.props['aria-expanded']).toBe(false);
 
-        // Verify options contain only scout or both models
-        const options = select.findAllByType('option');
+        // Open rich popover listbox
+        act(() => {
+          pickerTrigger.props.onClick();
+        });
+        expect(pickerTrigger.props['aria-expanded']).toBe(true);
+
+        const listbox = app.root.findByProps({ role: 'listbox' });
+        const options = listbox.findAllByProps({ role: 'option' });
         expect(options.length).toBeGreaterThan(0);
 
         for (const opt of options) {
-          const optModelId = opt.props.value;
+          const optModelId = opt.props['data-model-id'];
           const matchingCatalogModel = TEST_MOCK_MODELS.find((m) => m.id === optModelId);
           expect(matchingCatalogModel).toBeDefined();
           expect(['scout', 'both']).toContain(matchingCatalogModel?.role);
         }
 
-        // Trigger change to another model
+        // Verify Settings-style pricing and provider headings are rendered without Recommended or badges
+        const listboxText = textOf(listbox);
+        expect(listboxText).toContain('$1.50 / $7.50 per 1M');
+        expect(listboxText).toContain('$2.00 / $10.00 per 1M');
+        expect(listboxText).toContain('Anthropic');
+        expect(listboxText).toContain('Google');
+        expect(listboxText).toContain('OpenAI');
+        expect(listboxText).not.toContain('Recommended');
+        expect(listboxText).not.toContain('Best Overall');
+        expect(listboxText).not.toContain('Default');
+
+        // Select another model and confirm popover closes
+        const sonnetOpt = options.find(
+          (o) => o.props['data-model-id'] === 'anthropic/claude-sonnet-5.5'
+        );
+        expect(sonnetOpt).toBeDefined();
         act(() => {
-          select.props.onChange({ target: { value: 'anthropic/claude-sonnet-5.5' } });
+          sonnetOpt!.props.onClick();
         });
 
         expect(onSelectScoutModel).toHaveBeenCalledTimes(1);
         expect(onSelectScoutModel).toHaveBeenCalledWith('anthropic/claude-sonnet-5.5');
+        expect(pickerTrigger.props['aria-expanded']).toBe(false);
       });
 
-
-      it('renders disabled "Select model..." option and does not silently fall back to first model when selectedModelId is empty', () => {
+      it('renders "Select model..." placeholder and does not silently fall back to first model when selectedModelId is empty', () => {
         let app!: ReactTestRenderer;
 
         act(() => {
@@ -172,12 +200,18 @@ describe('Route Scout Drawer & UI Controls', () => {
         });
         mounted.push(app);
 
-        const select = app.root.findByProps({ 'aria-label': 'Route Scout AI Model' });
-        expect(select.props.value).toBe('');
-        const options = select.findAllByType('option');
-        const placeholderOption = options.find((opt) => opt.props.value === '');
-        expect(placeholderOption).toBeDefined();
-        expect(placeholderOption?.props.disabled).toBe(true);
+        const pickerTrigger = app.root.findByProps({
+          role: 'combobox',
+          'aria-label': 'Route Scout AI Model',
+        });
+        expect(textOf(pickerTrigger)).toBe('Select model...');
+
+        act(() => {
+          pickerTrigger.props.onClick();
+        });
+        const options = app.root.findAllByProps({ role: 'option' });
+        expect(options.length).toBeGreaterThan(0);
+        expect(options.every((opt) => opt.props['aria-selected'] === false)).toBe(true);
       });
 
       it('isolates conversations across itineraries: aborts in-flight stream and prevents Trip A results leaking into Trip B', async () => {
@@ -853,6 +887,7 @@ describe('Route Scout Drawer & UI Controls', () => {
       });
 
       it('gates Route Scout input, send button, and quick prompts when selectedModelId is empty', () => {
+        localStorage.removeItem('copilot_scout_width');
         let drawer!: ReactTestRenderer;
         act(() => {
           drawer = create(
@@ -879,12 +914,72 @@ describe('Route Scout Drawer & UI Controls', () => {
         const textarea = drawer.root.findByType('textarea');
         expect(textarea.props.disabled).toBe(true);
         expect(textarea.props.placeholder).toContain('Select an AI model');
+        expect(textarea.props.className).toContain('block');
+        expect(drawer.root.findByType('aside').props.style.width).toBe('420px');
 
         const sendButton = drawer.root.findByProps({ type: 'submit' });
         expect(sendButton.props.disabled).toBe(true);
 
-        const select = drawer.root.findByType('select');
-        expect(select.props.value).toBe('');
+        const pickerTrigger = drawer.root.findByProps({
+          role: 'combobox',
+          'aria-label': 'Route Scout AI Model',
+        });
+        expect(textOf(pickerTrigger)).toBe('Select model...');
+      });
+
+      it('uses concise single-line placeholders for day and waypoint scopes', () => {
+        localStorage.removeItem('copilot_scout_width');
+        let drawer!: ReactTestRenderer;
+        const makeProps = (
+          scope: React.ComponentProps<typeof RouteScoutDrawer>['scope']
+        ): React.ComponentProps<typeof RouteScoutDrawer> => ({
+          isOpen: true,
+          onClose: vi.fn(),
+          trip: sampleTrip,
+          itineraryId: 'trip-sample',
+          activeDayIndex: 0,
+          activeDay: sampleTrip.days[0],
+          waypoints: [],
+          scope,
+          onChangeScope: vi.fn(),
+          onAddWaypoint: vi.fn(),
+          onUpdateWaypoint: vi.fn(),
+          onPreviewCoordinate: vi.fn(),
+          aiAvailable: true,
+          aiModels: TEST_MOCK_MODELS,
+          selectedModelId: 'google/gemini-4-hydrogen',
+        });
+
+        act(() => {
+          drawer = create(<RouteScoutDrawer {...makeProps({ type: 'day', dayNumber: 1 })} />);
+        });
+        mounted.push(drawer);
+
+        expect(drawer.root.findByType('aside').props.style.width).toBe('420px');
+        expect(drawer.root.findByType('textarea').props.placeholder).toBe(
+          'Ask about stops, food, fuel, or pacing...'
+        );
+
+        act(() => {
+          drawer.update(
+            <RouteScoutDrawer
+              {...makeProps({
+                type: 'waypoint',
+                waypointId: 'wp_1',
+                waypointName: 'Very Long National Monument Visitor Center Stop',
+              })}
+            />
+          );
+        });
+        expect(drawer.root.findByType('textarea').props.placeholder).toBe(
+          'Ask about access, photos, or dwell...'
+        );
+
+        const composerForm = drawer.root.findByType('form');
+        expect(
+          composerForm.findByProps({ 'aria-label': 'Route Scout AI Model' })
+        ).toBeDefined();
+        expect(composerForm.findByProps({ type: 'submit' })).toBeDefined();
       });
 
       it('renders delete_waypoint suggestion card and removes waypoint upon click', async () => {
@@ -1211,8 +1306,6 @@ describe('Route Scout Drawer & UI Controls', () => {
   describe('per-session spend tracking', () => {
     const storageEntries = new Map<string, string>();
     const spendMounted: ReactTestRenderer[] = [];
-    const textOf = (node: ReactTestInstance): string =>
-      node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 
     beforeEach(() => {
       setupBrowserTestGlobals(storageEntries);
@@ -1285,7 +1378,7 @@ describe('Route Scout Drawer & UI Controls', () => {
             sessionId: 'sess_day2',
             engine: 'openrouter',
             modelId: 'google/gemini-4-hydrogen',
-            turnSpend: makeTurnSpend({ aiCostNanos: 1_600_000 }),
+            turnSpend: makeTurnSpend({ aiCostNanos: 16_000_000 }),
           },
         },
       ];
@@ -1378,15 +1471,15 @@ describe('Route Scout Drawer & UI Controls', () => {
 
       await sendMessage('First stop?');
       expect(onSpendUpdated).toHaveBeenCalledTimes(1);
-      expect(textOf(sessionButton())).toBe('Session: $0.0025');
+      expect(textOf(sessionButton())).toBe('Session: $0.00');
 
       await sendMessage('Second stop?');
       expect(onSpendUpdated).toHaveBeenCalledTimes(2);
-      expect(textOf(sessionButton())).toBe('Session: $0.0075');
+      expect(textOf(sessionButton())).toBe('Session: $0.01');
       expect(sessionButton().props.title).toContain('2 turns');
-      expect(sessionButton().props.title).toContain('AI: $0.0045');
-      expect(sessionButton().props.title).toContain('Tools: $0.0015');
-      expect(sessionButton().props.title).toContain('Overhead buffer (+25%): $0.0015');
+      expect(sessionButton().props.title).toContain('AI: $0.00');
+      expect(sessionButton().props.title).toContain('Tools: $0.00');
+      expect(sessionButton().props.title).toContain('Overhead buffer (+25%): $0.00');
       expect(sessionButton().props.title).toContain('Tokens: 1,000 in / 250 out');
       expect(
         drawer.root.findAllByProps({ 'aria-label': 'Includes interrupted AI request' })
@@ -1409,7 +1502,7 @@ describe('Route Scout Drawer & UI Controls', () => {
       });
       expect(textOf(sessionButton())).toBe('Session: $0.00');
       await sendMessage('Day 2 stop?');
-      expect(textOf(sessionButton())).toBe('Session: $0.0020');
+      expect(textOf(sessionButton())).toBe('Session: $0.02');
 
       await act(async () => {
         drawer.update(<RouteScoutDrawer {...renderProps(0, 'trip_alpha.json')} />);
@@ -1420,7 +1513,7 @@ describe('Route Scout Drawer & UI Controls', () => {
       await act(async () => {
         drawer.update(<RouteScoutDrawer {...renderProps(1, 'trip_alpha.json')} />);
       });
-      expect(textOf(sessionButton())).toBe('Session: $0.0020');
+      expect(textOf(sessionButton())).toBe('Session: $0.02');
 
       // Itinerary switch clears all conversation spend buckets
       await act(async () => {

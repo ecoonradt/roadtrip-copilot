@@ -36,15 +36,16 @@ const CATALOG: AiModelOption[] = [
 ];
 
 describe('spendFormat utilities', () => {
-  it('formats nanodollars accurately across zero, sub-cent, multi-cent, and large totals', () => {
+  it('formats nanodollars accurately rounded to cents across zero, sub-cent, multi-cent, and large totals', () => {
     expect(formatSpendUsdFromNanos(0)).toBe('$0.00');
-    expect(formatSpendUsdFromNanos(1)).toBe('<$0.0001');
-    expect(formatSpendUsdFromNanos(49_999)).toBe('<$0.0001');
-    expect(formatSpendUsdFromNanos(50_000)).toBe('$0.0001');
-    expect(formatSpendUsdFromNanos(4_200_000)).toBe('$0.0042');
-    expect(formatSpendUsdFromNanos(9_949_999)).toBe('$0.0099');
+    expect(formatSpendUsdFromNanos(1)).toBe('$0.00');
+    expect(formatSpendUsdFromNanos(49_999)).toBe('$0.00');
+    expect(formatSpendUsdFromNanos(4_999_999)).toBe('$0.00');
+    expect(formatSpendUsdFromNanos(5_000_000)).toBe('$0.01');
     expect(formatSpendUsdFromNanos(9_950_000)).toBe('$0.01');
     expect(formatSpendUsdFromNanos(10_000_000)).toBe('$0.01');
+    expect(formatSpendUsdFromNanos(14_999_999)).toBe('$0.01');
+    expect(formatSpendUsdFromNanos(15_000_000)).toBe('$0.02');
     expect(formatSpendUsdFromNanos(1_420_000_000)).toBe('$1.42');
     expect(formatSpendUsdFromNanos(1_234_560_000_000)).toBe('$1,234.56');
 

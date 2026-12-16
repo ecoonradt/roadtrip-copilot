@@ -15,7 +15,13 @@ import {
   Receipt,
 } from 'lucide-react';
 import type { AiModelOption } from '../types/ai';
-import { groupModelsByProvider } from '../utils/aiModels';
+import {
+  formatContextLength,
+  formatModelPriceSummary,
+  groupModelsByProvider,
+} from '../utils/aiModels';
+
+export { formatModelPriceSummary };
 
 export type ModelSortOption = 'recommended' | 'price-asc' | 'price-desc' | 'name-asc';
 export type ModelFilterTab = 'all' | 'enabled' | 'scout';
@@ -75,31 +81,6 @@ interface SectionBaselineState {
   enabledIds: Set<string>;
   scoutModelId: string;
   copywriterModelId: string;
-}
-
-function formatPriceUsd(value: number): string {
-  if (value === 0) return '$0';
-  if (value >= 0.01) return `$${value.toFixed(2)}`;
-  if (value < 0.001) return '<$0.001';
-  return `$${value.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}`;
-}
-
-export function formatModelPriceSummary(model: AiModelOption): string {
-  if (!model.pricing) return 'Price n/a';
-  const { inputPerMillionUsd, outputPerMillionUsd } = model.pricing;
-  if (inputPerMillionUsd === 0 && outputPerMillionUsd === 0) {
-    return 'Free';
-  }
-  return `${formatPriceUsd(inputPerMillionUsd)} / ${formatPriceUsd(outputPerMillionUsd)} per 1M`;
-}
-
-function formatContextLength(contextLength?: number): string | null {
-  if (!contextLength || contextLength <= 0) return null;
-  if (contextLength >= 1_000_000) {
-    const millions = contextLength / 1_000_000;
-    return `${millions % 1 === 0 ? millions.toFixed(0) : millions.toFixed(1)}M ctx`;
-  }
-  return `${Math.round(contextLength / 1000)}K ctx`;
 }
 
 function blendedPriceScore(model: AiModelOption): number | null {

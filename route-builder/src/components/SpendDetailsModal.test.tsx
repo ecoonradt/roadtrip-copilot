@@ -162,7 +162,7 @@ describe('SpendDetailsModal', () => {
 
     const activityText = nodeText(tree.root.find((n) => n.props.role === 'tabpanel'));
     expect(activityText).toContain('$0.01');
-    expect(activityText).toContain('$0.0026');
+    expect(activityText).toContain('$0.00');
     const showMoreBtn = tree.root.find(
       (n) => n.type === 'button' && nodeText(n) === 'Show more (5 remaining)'
     );

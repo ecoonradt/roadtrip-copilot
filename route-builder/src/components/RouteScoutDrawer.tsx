@@ -1,5 +1,5 @@
 import { AI_UNAVAILABLE_SCOUT_MESSAGE, AI_UNAVAILABLE_TOOLTIP, AI_UNAVAILABLE_SHORT } from '../constants/aiCopy';
-import { groupModelsByProvider } from '../utils/aiModels';
+import { ScoutModelPicker } from './ScoutModelPicker';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -75,7 +75,7 @@ export interface RouteScoutDrawerProps {
   onOpenSpendDetails?: () => void;
 }
 
-const DEFAULT_DRAWER_WIDTH = 400;
+const DEFAULT_DRAWER_WIDTH = 420;
 const MIN_DRAWER_WIDTH = 320;
 const MAX_DRAWER_WIDTH = 640;
 
@@ -416,15 +416,15 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Auto-expanding textarea height adjustment (clamped between 38px and 120px)
+  // Auto-expanding textarea height adjustment (clamped between 40px and 120px)
   useEffect(() => {
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
       const scrollH = inputRef.current.scrollHeight;
-      const newHeight = Math.min(Math.max(scrollH, 38), 120);
+      const newHeight = Math.min(Math.max(scrollH, 40), 120);
       inputRef.current.style.height = `${newHeight}px`;
     }
-  }, [inputText]);
+  }, [inputText, isOpen]);
 
   const handleCopyMessage = async (msgId: string, text: string) => {
     try {
@@ -472,17 +472,6 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
   );
   const hasSelectedModel = Boolean(
     selectedModelId && scoutModels.some((m) => m.id === selectedModelId)
-  );
-  const selectedModelName = useMemo(
-    () => scoutModels.find((m) => m.id === selectedModelId)?.name,
-    [scoutModels, selectedModelId]
-  );
-  const defaultModelName = useMemo(
-    () => scoutModels.find((m) => m.id === defaultModelId)?.name,
-    [scoutModels, defaultModelId]
-  );
-  const isModelOverridden = Boolean(
-    selectedModelId && defaultModelId && selectedModelId !== defaultModelId
   );
 
   const currentScopeKey = useMemo(
@@ -1131,6 +1120,19 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
     sessionTooltipParts.push('Click for Usage & Spend details');
   }
   const sessionSpendTooltip = sessionTooltipParts.join(' · ');
+  const sessionSpendContent = (
+    <>
+      <span>Session: {sessionSpendUsd}</span>
+      {currentSessionSpend && currentSessionSpend.unmeteredAiCalls > 0 && (
+        <span
+          className="text-amber-400 font-semibold"
+          aria-label="Includes interrupted AI request"
+        >
+          *
+        </span>
+      )}
+    </>
+  );
 
   return (
     <aside
@@ -1273,59 +1275,6 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
             </div>
           )}
         </div>
-
-        {/* Model Selector UI in Drawer Header */}
-        {(scoutModels.length > 0 || onOpenSettings) && (
-          <div className="mt-2 flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-800/60 border border-slate-700/60 rounded-xl text-xs">
-            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 shrink-0">
-              Model
-            </span>
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
-              {scoutModels.length > 0 && (
-                <select
-                  aria-label="Route Scout AI Model"
-                  value={hasSelectedModel ? selectedModelId : ''}
-                  onChange={(e) => onSelectModel?.(e.target.value)}
-                  disabled={isLoading}
-                  title={
-                    isModelOverridden && defaultModelName
-                      ? `Session override (default: ${defaultModelName})`
-                      : selectedModelName
-                      ? `Default Route Scout model: ${selectedModelName}`
-                      : 'Select Route Scout model'
-                  }
-                  className="bg-slate-800 rounded-lg px-2 py-0.5 text-xs font-medium text-cyan-300 focus:outline-none truncate cursor-pointer disabled:opacity-50 min-w-0"
-                >
-                  {!hasSelectedModel && (
-                    <option value="" disabled className="bg-slate-900 text-slate-400">
-                      Select model...
-                    </option>
-                  )}
-                  {groupModelsByProvider(scoutModels).map((group) => (
-                    <optgroup key={group.provider} label={group.provider} className="bg-slate-900 text-slate-400">
-                      {group.models.map((m) => (
-                        <option key={m.id} value={m.id} className="bg-slate-900 text-slate-100">
-                          {m.recommendedBadge ? `${m.name} — ${m.recommendedBadge}` : m.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              )}
-              {onOpenSettings && (
-                <button
-                  type="button"
-                  aria-label="Manage AI models"
-                  title="Manage available AI models"
-                  onClick={onOpenSettings}
-                  className="p-1 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-700/70 transition-colors shrink-0 cursor-pointer"
-                >
-                  <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Messages Scroll Area */}
@@ -1386,7 +1335,7 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
                         !aiAvailable
                           ? AI_UNAVAILABLE_TOOLTIP
                           : !hasSelectedModel
-                          ? 'Select an AI model in the header to ask Route Scout'
+                          ? 'Select an AI model below to ask Route Scout'
                           : undefined
                       }
                     >
@@ -1740,111 +1689,124 @@ export const RouteScoutDrawer: React.FC<RouteScoutDrawerProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input Area */}
+      {/* Input Area — Unified Composer */}
       <div className="p-3 border-t border-slate-800 bg-slate-900/95 backdrop-blur-md">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             handleSendMessage();
           }}
-          className="flex items-end gap-2"
+          className={`rounded-2xl border transition-colors ${
+            !aiAvailable || !hasSelectedModel
+              ? 'bg-slate-850 border-slate-800'
+              : 'bg-slate-800/85 border-slate-700/90 focus-within:border-cyan-500/80'
+          }`}
         >
-          <div className="relative flex-1">
-            <textarea
-              ref={inputRef}
-              rows={1}
-              value={inputText}
-              disabled={!aiAvailable || !hasSelectedModel || isLoading}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSendMessage();
-                }
-              }}
-              placeholder={
-                !aiAvailable
-                  ? AI_UNAVAILABLE_SHORT
-                  : !hasSelectedModel
-                  ? 'Select an AI model in the header to ask Route Scout...'
-                  : scope.type === 'day'
-                  ? 'Ask about stops, food, fuel, or pacing along this leg...'
-                  : `Ask about accessibility, photo spots, or dwell time for ${
-                      scope.waypointName || 'this stop'
-                    }...`
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={inputText}
+            disabled={!aiAvailable || !hasSelectedModel || isLoading}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendMessage();
               }
-              style={{ minHeight: '42px', maxHeight: '120px' }}
-              className={`w-full resize-none overflow-y-auto border rounded-xl px-3.5 py-2.5 text-sm transition-colors focus:outline-none ${
-                !aiAvailable || !hasSelectedModel
-                  ? 'bg-slate-850 border-slate-800 text-slate-500 placeholder-slate-600 cursor-not-allowed'
-                  : 'bg-slate-800 border-slate-700 text-white placeholder-slate-500 focus:border-cyan-500'
-              }`}
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={!aiAvailable || !hasSelectedModel || !inputText.trim() || isLoading}
-            className={`p-2.5 rounded-xl shadow-md transition-all shrink-0 ${
-              !aiAvailable || !hasSelectedModel
-                ? 'bg-slate-850 border border-slate-800 text-slate-600 cursor-not-allowed'
-                : 'bg-gradient-to-tr from-cyan-600 to-sky-500 hover:from-cyan-500 hover:to-sky-400 text-white shadow-cyan-950/40 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'
-            }`}
-            title={
+            }}
+            placeholder={
               !aiAvailable
-                ? AI_UNAVAILABLE_TOOLTIP
+                ? AI_UNAVAILABLE_SHORT
                 : !hasSelectedModel
-                ? 'Select an AI model in the header to ask Route Scout'
-                : 'Send message to Route Scout'
+                ? 'Select an AI model to ask Route Scout...'
+                : scope.type === 'day'
+                ? 'Ask about stops, food, fuel, or pacing...'
+                : 'Ask about access, photos, or dwell...'
             }
-          >
-            {isLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" />
+            style={{ minHeight: '40px', maxHeight: '120px' }}
+            className={`block w-full resize-none overflow-y-auto bg-transparent border-0 px-3.5 pt-2.5 pb-1.5 text-sm leading-5 focus:outline-none ${
+              !aiAvailable || !hasSelectedModel
+                ? 'text-slate-500 placeholder-slate-600 cursor-not-allowed'
+                : 'text-white placeholder-slate-500'
+            }`}
+          />
+
+          {/* Composer Bottom Toolbar: Model Picker (left) & Session Spend + Send (right) */}
+          <div className="relative px-2.5 pb-2 pt-1 flex items-center justify-between gap-2">
+            {(scoutModels.length > 0 || onOpenSettings) && (
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                {scoutModels.length > 0 && (
+                  <ScoutModelPicker
+                    models={scoutModels}
+                    selectedModelId={selectedModelId}
+                    defaultModelId={defaultModelId}
+                    disabled={isLoading}
+                    onSelectModel={onSelectModel}
+                  />
+                )}
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    aria-label="Manage AI models"
+                    title="Manage available AI models"
+                    onClick={onOpenSettings}
+                    className="p-1 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-700/60 transition-colors shrink-0 cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             )}
-          </button>
+
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              {onOpenSpendDetails ? (
+                <button
+                  type="button"
+                  onClick={onOpenSpendDetails}
+                  title={sessionSpendTooltip}
+                  aria-label={`Route Scout session spend: ${sessionSpendUsd}`}
+                  className={`inline-flex items-center gap-1 font-mono text-[11px] transition-colors cursor-pointer hover:text-cyan-300 focus-visible:outline-none focus-visible:underline ${
+                    currentSessionSpend ? 'text-slate-300' : 'text-slate-400'
+                  }`}
+                >
+                  {sessionSpendContent}
+                </button>
+              ) : (
+                <span
+                  title={sessionSpendTooltip}
+                  className={`inline-flex items-center gap-1 font-mono text-[11px] ${
+                    currentSessionSpend ? 'text-slate-300' : 'text-slate-400'
+                  }`}
+                >
+                  {sessionSpendContent}
+                </span>
+              )}
+
+              <button
+                type="submit"
+                disabled={!aiAvailable || !hasSelectedModel || !inputText.trim() || isLoading}
+                className={`w-7 h-7 rounded-full flex items-center justify-center shadow-md transition-all shrink-0 ${
+                  !aiAvailable || !hasSelectedModel
+                    ? 'bg-slate-800 border border-slate-700 text-slate-600 cursor-not-allowed'
+                    : 'bg-gradient-to-tr from-cyan-600 to-sky-500 hover:from-cyan-500 hover:to-sky-400 text-white shadow-cyan-950/40 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'
+                }`}
+                title={
+                  !aiAvailable
+                    ? AI_UNAVAILABLE_TOOLTIP
+                    : !hasSelectedModel
+                    ? 'Select an AI model to ask Route Scout'
+                    : 'Send message to Route Scout (Enter)'
+                }
+              >
+                {isLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
         </form>
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>Enter to send</span>
-          {onOpenSpendDetails ? (
-            <button
-              type="button"
-              onClick={onOpenSpendDetails}
-              title={sessionSpendTooltip}
-              aria-label={`Route Scout session spend: ${sessionSpendUsd}`}
-              className={`inline-flex items-center gap-1 font-mono transition-colors cursor-pointer hover:text-cyan-300 focus-visible:outline-none focus-visible:underline ${
-                currentSessionSpend ? 'text-slate-300' : 'text-slate-500'
-              }`}
-            >
-              <span>Session: {sessionSpendUsd}</span>
-              {currentSessionSpend && currentSessionSpend.unmeteredAiCalls > 0 && (
-                <span
-                  className="text-amber-400 font-semibold"
-                  aria-label="Includes interrupted AI request"
-                >
-                  *
-                </span>
-              )}
-            </button>
-          ) : (
-            <span
-              title={sessionSpendTooltip}
-              className={`inline-flex items-center gap-1 font-mono ${
-                currentSessionSpend ? 'text-slate-300' : 'text-slate-500'
-              }`}
-            >
-              <span>Session: {sessionSpendUsd}</span>
-              {currentSessionSpend && currentSessionSpend.unmeteredAiCalls > 0 && (
-                <span
-                  className="text-amber-400 font-semibold"
-                  aria-label="Includes interrupted AI request"
-                >
-                  *
-                </span>
-              )}
-            </span>
-          )}
-        </div>
       </div>
     </aside>
   );

@@ -747,11 +747,12 @@ test.describe('Settings modal model curation', () => {
       /DeepSeek V4\.1 Flash/
     );
 
-    // Open Route Scout drawer and confirm the newly enabled model appears in its picker
+    // Open Route Scout drawer and confirm the newly enabled model appears in its rich picker with pricing
     await page.getByRole('button', { name: 'Route Scout', exact: true }).click();
-    const scoutModelSelect = page.getByRole('combobox', { name: 'Route Scout AI Model' });
-    await expect(scoutModelSelect).toBeVisible();
-    await expect(scoutModelSelect.locator('option[value="deepseek/deepseek-v4.1-flash"]')).toHaveCount(1);
+    const scoutModelPicker = page.getByRole('combobox', { name: 'Route Scout AI Model' });
+    await expect(scoutModelPicker).toBeVisible();
+    await scoutModelPicker.click();
+    await expect(page.getByRole('option', { name: /DeepSeek V4\.1 Flash.*per 1M/ })).toBeVisible();
   });
 });
 

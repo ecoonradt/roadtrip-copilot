@@ -78,5 +78,16 @@ describe('groupModelsByProvider', () => {
       'anthropic/claude-haiku-5.5',
     ]);
     expect(grouped[1].models.map((m) => m.id)).toEqual(['google/gemini-4-neon']);
+
+    const strictlyByProvider = groupModelsByProvider(models, { includeRecommended: false });
+    expect(strictlyByProvider.map((g) => g.provider)).toEqual(['Anthropic', 'Google']);
+    expect(strictlyByProvider[0].models.map((m) => m.id)).toEqual([
+      'anthropic/claude-haiku-5.5',
+      'anthropic/claude-sonnet-5.5',
+    ]);
+    expect(strictlyByProvider[1].models.map((m) => m.id)).toEqual([
+      'google/gemini-4-hydrogen',
+      'google/gemini-4-neon',
+    ]);
   });
 });

@@ -1,5 +1,30 @@
 import type { AiModelOption } from '../types/ai';
 
+export function formatPriceUsd(value: number): string {
+  if (value === 0) return '$0';
+  if (value >= 0.01) return `$${value.toFixed(2)}`;
+  if (value < 0.001) return '<$0.001';
+  return `$${value.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}`;
+}
+
+export function formatModelPriceSummary(model: AiModelOption): string {
+  if (!model.pricing) return 'Price n/a';
+  const { inputPerMillionUsd, outputPerMillionUsd } = model.pricing;
+  if (inputPerMillionUsd === 0 && outputPerMillionUsd === 0) {
+    return 'Free';
+  }
+  return `${formatPriceUsd(inputPerMillionUsd)} / ${formatPriceUsd(outputPerMillionUsd)} per 1M`;
+}
+
+export function formatContextLength(contextLength?: number): string | null {
+  if (!contextLength || contextLength <= 0) return null;
+  if (contextLength >= 1_000_000) {
+    const millions = contextLength / 1_000_000;
+    return `${millions % 1 === 0 ? millions.toFixed(0) : millions.toFixed(1)}M ctx`;
+  }
+  return `${Math.round(contextLength / 1000)}K ctx`;
+}
+
 export interface ProviderModelGroup {
   provider: string;
   models: AiModelOption[];
@@ -20,21 +45,31 @@ function normalizeSortName(name: string, provider: string): string {
   return cleaned.trim() || name.trim();
 }
 
+export interface GroupModelsOptions {
+  /** Whether to place `recommended` models in a leading `"Recommended"` group (default `true`). */
+  includeRecommended?: boolean;
+}
+
 /**
- * Groups AI models with an optional curated "Recommended" section first (ordered by
- * `recommendedRank`), followed by remaining models grouped alphabetically by provider
- * and sorted naturally by model name.
+ * Groups AI models alphabetically by provider (and naturally by model name), optionally
+ * placing curated `recommended` picks in a leading `"Recommended"` section first.
  */
-export function groupModelsByProvider(models: readonly AiModelOption[]): ProviderModelGroup[] {
-  const recommendedModels = models
-    .filter((m) => m.recommended)
-    .sort((a, b) => {
-      const rankDiff =
-        (a.recommendedRank ?? Number.MAX_SAFE_INTEGER) -
-        (b.recommendedRank ?? Number.MAX_SAFE_INTEGER);
-      if (rankDiff !== 0) return rankDiff;
-      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
-    });
+export function groupModelsByProvider(
+  models: readonly AiModelOption[],
+  options: GroupModelsOptions = {}
+): ProviderModelGroup[] {
+  const includeRecommended = options.includeRecommended ?? true;
+  const recommendedModels = includeRecommended
+    ? models
+        .filter((m) => m.recommended)
+        .sort((a, b) => {
+          const rankDiff =
+            (a.recommendedRank ?? Number.MAX_SAFE_INTEGER) -
+            (b.recommendedRank ?? Number.MAX_SAFE_INTEGER);
+          if (rankDiff !== 0) return rankDiff;
+          return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+        })
+    : [];
 
   const recommendedIds = new Set(recommendedModels.map((m) => m.id));
   const byProvider = new Map<string, AiModelOption[]>();
