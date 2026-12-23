@@ -33,7 +33,7 @@ flowchart TD
 ```
 
 ### Tier 1: The Architectural North Star
-* **Location:** [`route_scout_cloud_architecture.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/route_scout_cloud_architecture.md)
+* **Location:** [`route_scout_cloud_architecture.md`](../../../docs/projects/route-scout-cloud/route_scout_cloud_architecture.md)
 * **Role:** The comprehensive system specification, data flows, OpenRouter streaming tool-calling design, S3 persistence, and dual-mode auth topology.
 * **Update Frequency:** Rarely modified. Represents the long-term vision.
 
@@ -59,16 +59,16 @@ flowchart TD
 
 ADRs (`decisions/`) are strictly reserved for **high-level, lasting system-architecture choices** (e.g., selecting a cloud service, authentication topology, storage backend, or cross-cutting boundary).
 
-1. **Table of Contents Index ([`DECISIONS.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/DECISIONS.md)):**
+1. **Table of Contents Index ([`DECISIONS.md`](../../../docs/projects/route-scout-cloud/DECISIONS.md)):**
    * A compact markdown table of all architectural decisions: ID, Date, Title, Status, 1-line Summary, and link to details.
-2. **Individual ADR Files ([`decisions/`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/decisions/)):**
-   * Standalone files created from [`0000-template.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/decisions/0000-template.md) only when a genuine architectural pivot occurs (with user alignment).
+2. **Individual ADR Files ([`decisions/`](../../../docs/projects/route-scout-cloud/decisions/)):**
+   * Standalone files created from [`0000-template.md`](../../../docs/projects/route-scout-cloud/decisions/0000-template.md) only when a genuine architectural pivot occurs (with user alignment).
    * **Tactical Discoveries Belong in the Active WP, Not ADRs:** Module-level parsing rules, API payload quirks, and step-level implementation details belong in the active Work Package's *Discoveries & Deviations Log* and code comments—never in a new ADR.
 3. **Update In-Place & Timeless Durable Artifacts (AGENTS.md Rule 13):**
    * **Update in-place:** While a milestone or decision is in flight, update plans, specs, and ADRs in place. Never append chronological `"Amendment (date)..."` blocks, `"Supersedes earlier draft"` notes, or stories of prior attempts/review rounds.
    * **No ephemeral process references:** Permanent documentation (`AGENTS.md`, `README.md`, Tier-1 blueprints, `DECISIONS.md`, `decisions/*.md`) and source code comments must describe timeless system state. **Never reference milestone IDs, work-package step numbers, or review gates outside `ROADMAP.md` and `plan/active/WP-*.md`.**
 4. **Continuous Living Documentation (Zero Stale Non-Project Docs):**
-   * Top-level and subproject documentation—specifically [`AGENTS.md`](file:///home/eric/code/roadtrip-copilot/AGENTS.md), [`README.md`](file:///home/eric/code/roadtrip-copilot/README.md), [`route-builder/AGENTS.md`](file:///home/eric/code/roadtrip-copilot/route-builder/AGENTS.md), [`route-builder/README.md`](file:///home/eric/code/roadtrip-copilot/route-builder/README.md), [`docs/reference/directory-layout.md`](file:///home/eric/code/roadtrip-copilot/docs/reference/directory-layout.md), and [`docs/README.md`](file:///home/eric/code/roadtrip-copilot/docs/README.md)—must be updated **at milestone completion** when directory layouts, CLI scripts, environment variables, architectural pillars, or test suites change.
+   * Top-level and subproject documentation—specifically [`AGENTS.md`](../../../AGENTS.md), [`README.md`](../../../README.md), [`route-builder/AGENTS.md`](../../../route-builder/AGENTS.md), [`route-builder/README.md`](../../../route-builder/README.md), [`docs/reference/directory-layout.md`](../../../docs/reference/directory-layout.md), and [`docs/README.md`](../../../docs/README.md)—must be updated **at milestone completion** when directory layouts, CLI scripts, environment variables, architectural pillars, or test suites change.
 
 ---
 
@@ -86,7 +86,7 @@ Before editing code on any multi-file slice or feature task:
 When the user explicitly selects an orchestrator mode or requests subagent parallelism:
 * Keep task scopes disjoint across parallel workers and pass full file paths, invariants, and negative constraints.
 * Never treat a subagent's self-report as proof—the primary session remains accountable for inspecting the full `git diff` and running all verification commands directly.
-* Harness-specific rules live in [`.agents/rules/antigravity-harness.md`](file:///home/eric/code/roadtrip-copilot/.agents/rules/antigravity-harness.md) (Antigravity) and [`.opencode/rules/harness.md`](file:///home/eric/code/roadtrip-copilot/.opencode/rules/harness.md) (OpenCode opt-in).
+* Harness-specific rules live in [`.agents/rules/antigravity-harness.md`](../../../.agents/rules/antigravity-harness.md) (Antigravity) and [`.opencode/rules/harness.md`](../../../.opencode/rules/harness.md) (OpenCode opt-in).
 
 ### C. Pre-PR Quality Checklist (Mandatory Before Handing Off Diffs)
 Before presenting any slice or PR for review, inspect the complete `git diff` against these 8 checks and fix every confirmed defect:
@@ -104,7 +104,7 @@ Before presenting any slice or PR for review, inspect the complete `git diff` ag
 ## 5. Agent Session Protocol
 
 ### Phase A: Session Kickoff
-1. Read [`DECISIONS.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/DECISIONS.md) and the active Work Package in `docs/projects/route-scout-cloud/plan/active/`.
+1. Read [`DECISIONS.md`](../../../docs/projects/route-scout-cloud/DECISIONS.md) and the active Work Package in `docs/projects/route-scout-cloud/plan/active/`.
    * **Milestone Transition Rule:** When `plan/active/` has no `WP-XX-*.md` file, align with the user and draft the next concise vertical-slice `WP-XX-<slug>.md` before modifying code.
 2. Verify external cloud/SDK/runtime assumptions with read-only checks and confirm the next slice with the user.
 
@@ -112,9 +112,9 @@ Before presenting any slice or PR for review, inspect the complete `git diff` ag
 1. Present the Slice Brief (for multi-file slices), obtain approval, implement cleanly, and write colocated wiring + unhappy-path tests (preserving `process.env` isolation).
 2. **If an unexpected technical constraint or API quirk is discovered:**
    * Update the slice contract in place and log the discovery in the active WP's *Discoveries & Deviations* section—**do not create a new ADR**.
-   * Only if a constraint forces a genuine, lasting change to system architecture, stop and align with the user before recording a new ADR in [`decisions/`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/decisions/) and [`DECISIONS.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/DECISIONS.md) (Rule 13).
+   * Only if a constraint forces a genuine, lasting change to system architecture, stop and align with the user before recording a new ADR in [`decisions/`](../../../docs/projects/route-scout-cloud/decisions/) and [`DECISIONS.md`](../../../docs/projects/route-scout-cloud/DECISIONS.md) (Rule 13).
 
 ### Phase C: Wrap-Up, Pre-PR Audit & Living Docs Sync
 1. Audit the full `git diff` against Section 4C and run `./scripts/ci_check.sh` + `cd route-builder && npm run test:browser`.
-2. **Sync Non-Project Living Documentation** whenever layouts, scripts, env vars, or commands change: [`AGENTS.md`](file:///home/eric/code/roadtrip-copilot/AGENTS.md), [`README.md`](file:///home/eric/code/roadtrip-copilot/README.md), [`route-builder/AGENTS.md`](file:///home/eric/code/roadtrip-copilot/route-builder/AGENTS.md), [`route-builder/README.md`](file:///home/eric/code/roadtrip-copilot/route-builder/README.md), [`docs/reference/directory-layout.md`](file:///home/eric/code/roadtrip-copilot/docs/reference/directory-layout.md), and [`docs/README.md`](file:///home/eric/code/roadtrip-copilot/docs/README.md).
+2. **Sync Non-Project Living Documentation** whenever layouts, scripts, env vars, or commands change: [`AGENTS.md`](../../../AGENTS.md), [`README.md`](../../../README.md), [`route-builder/AGENTS.md`](../../../route-builder/AGENTS.md), [`route-builder/README.md`](../../../route-builder/README.md), [`docs/reference/directory-layout.md`](../../../docs/reference/directory-layout.md), and [`docs/README.md`](../../../docs/README.md).
 3. Update the active Work Package's slice checklist and *Next Session Handoff*; once the milestone's Definition of Done is verified, move the WP to `plan/archive/` and update `plan/ROADMAP.md`.

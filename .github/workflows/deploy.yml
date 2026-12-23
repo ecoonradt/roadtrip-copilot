@@ -17,6 +17,7 @@ jobs:
   deploy:
     name: Deploy to AWS
     needs: verify
+    if: github.event_name == 'workflow_dispatch' || vars.AWS_ROLE_ARN != ''
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -47,7 +48,7 @@ jobs:
             exit 1
           fi
           if [ -z "${{ vars.AWS_ROLE_ARN }}" ]; then
-            echo "::error::GitHub Actions variable 'AWS_ROLE_ARN' is not set. This must be set to the deployment role ARN (e.g. arn:aws:iam::597787441620:role/roadtrip-copilot-github-actions-deploy)." >&2
+            echo "::error::GitHub Actions variable 'AWS_ROLE_ARN' is not set. This must be set to the deployment role ARN (e.g. arn:aws:iam::<ACCOUNT_ID>:role/roadtrip-copilot-github-actions-deploy)." >&2
             exit 1
           fi
 

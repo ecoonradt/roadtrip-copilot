@@ -17,7 +17,7 @@ Implementing Milestone 1 (Stateless Dual-Mode Google OIDC Auth) on AWS Lambda be
 
 2. **Viewer Host Preservation Across CloudFront & Lambda Function URL:**
    * CloudFront routes `/api/*` to the Fastify Lambda Function URL using `OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER` because Lambda Function URLs reject requests whose `Host` header does not match `<url-id>.lambda-url.<region>.on.aws`.
-   * Consequently, `request.headers.host` inside Fastify resolves to the internal `.lambda-url.<region>.on.aws` domain rather than the viewer's CloudFront domain (`d1xgc9hp77qmo9.cloudfront.net`).
+   * Consequently, `request.headers.host` inside Fastify resolves to the internal `.lambda-url.<region>.on.aws` domain rather than the viewer's CloudFront domain (`<distribution>.cloudfront.net`).
    * Passing `distribution.distributionDomainName` into `FastifyApiFunction` environment variables is not possible because `CloudFrontDistribution` depends on `FunctionUrl`, which depends on `FastifyApiFunction`—creating a CloudFormation circular dependency.
    * Without the viewer's CloudFront hostname, `GET /api/auth/google` would construct a Google OAuth `redirect_uri` pointing to `.lambda-url.<region>.on.aws`, causing `Set-Cookie: copilot_session` to be scoped to the wrong domain.
 

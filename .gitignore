@@ -4,7 +4,10 @@
 /.idea
 .DS_Store
 /build
-/app/build
+/android/build
+/android/app/build
+/android/.gradle
+/android/.idea
 /captures
 .externalNativeBuild
 .cxx

@@ -8,7 +8,7 @@ A full-stack, desktop-first itinerary planning and authoring studio for **Roadtr
 
 * **Interactive Map Canvas & Routing:** OpenStreetMap canvas powered by Leaflet and backend OSRM routing proxies with in-memory caching.
 * **Timeline Schedule Engine:** Computes arrival and departure times across all stops, automatically rippling dwell time changes downstream and shifting local times at state and timezone boundaries while keeping UTC milestones chronological. Includes a backward "Catch-up" deadline solver.
-* **Route Scout Conversational Co-Pilot & Grounding Tools:** An interactive route intelligence advisor in a slide-out drawer backed by a 7-tool server-side discovery and deterministic domain grounding library (`search_web`, `read_url_content`, `resolve_and_standardize_place` via Google Places API New, `snap_to_highway_corridor`, `calculate_detour_impact`, `simulate_schedule_cascade`, and `audit_corridor_waypoints`). Audits daily driving pace, discovers scenic vistas, local food, and fuel stops along your driving corridor, and emits verified `add_waypoint`, `update_waypoint`, and `delete_waypoint` suggestion cards with 1-click timeline integration.
+* **Route Scout Conversational Co-Pilot & Grounding Tools:** An interactive route intelligence advisor in a slide-out drawer backed by an 8-tool server-side discovery, deterministic domain grounding, and structured suggestion library (`search_web`, `read_url_content`, `resolve_and_standardize_place` via Google Places API New, `snap_to_highway_corridor`, `calculate_detour_impact`, `simulate_schedule_cascade`, `audit_corridor_waypoints`, and `propose_waypoint_actions`). Audits daily driving pace, discovers scenic vistas, local food, and fuel stops along your driving corridor, and emits verified `add_waypoint`, `update_waypoint`, and `delete_waypoint` suggestion cards with 1-click timeline integration.
 * **AI Heads-Up Generation:** Instant generation of Android Auto heads-up cards (titles up to 30 characters, messages up to 2 lines) and natural spoken phonetic TTS scripts (15-25 words, spoken within 8-12 seconds) with trigger radii clamped between 0.3 and 6.0 miles.
 * **Multi-Stop Google Maps Navigation Links:** Constructs Google Maps driving URLs with route-shaping waypoints to prevent Google Maps from rerouting onto standard highways. Routes exceeding 9 intermediate stops are automatically partitioned into continuous driving legs with dedicated QR codes.
 * **1-Click Device Handoff:** Directly push itineraries to connected Android phones over ADB, download via local Wi-Fi QR codes, or export JSON files for Android Storage Access Framework (SAF) import.
@@ -105,7 +105,7 @@ Once your itinerary is ready, transfer it to your Android device using any of th
 
 ## Environment Variables & Configuration
 
-The application works with zero configuration by default in an AWS environment. You can customize behavior using the following environment variables:
+The core planning studio works locally with zero configuration; cloud deployments resolve secrets and auth settings from AWS SSM Parameter Store. Customize behavior using the following environment variables:
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |

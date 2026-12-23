@@ -36,15 +36,15 @@ The canonical repository directory layout and architectural component map is mai
 ### Android Native Commands
 * **Build Debug APK:**
   ```bash
-  ./gradlew assembleDebug
+  cd android && ./gradlew assembleDebug
   ```
 * **Run Android Unit & Robolectric Tests:**
   ```bash
-  ./gradlew testDebugUnitTest
+  cd android && ./gradlew testDebugUnitTest
   ```
 * **Install to Connected Android Phone:**
   ```bash
-  adb install -r app/build/outputs/apk/debug/app-debug.apk
+  adb install -r android/app/build/outputs/apk/debug/app-debug.apk
   ```
 * **Stream Live Logs from Connected Phone:**
   ```bash
@@ -96,7 +96,7 @@ The canonical repository directory layout and architectural component map is mai
   ```bash
   ./scripts/ci_check.sh
   ```
-  Runs the full verification pipeline across all subprojects: `route-builder` ESLint boundary checks, Vitest suites, test typechecks & production build, `infra` CDK unit tests & CloudFormation synthesis, and Android unit tests (`./gradlew testDebugUnitTest`).
+  Runs the full verification pipeline across all subprojects: `route-builder` ESLint boundary checks, Vitest suites, test typechecks & production build, `infra` CDK unit tests & CloudFormation synthesis, and Android unit tests (`cd android && ./gradlew testDebugUnitTest`).
 * **CDK Infrastructure Testing & CloudFormation Synthesis:**
   ```bash
   cd infra && npm test && npx cdk synth
@@ -165,8 +165,8 @@ Direct single-agent collaboration is the **default** across the repository; mult
 3. **Wrap-up:** perform the Pre-PR Diff Audit, run `./scripts/ci_check.sh` and `npm run test:browser`, sync living docs, update the WP handoff log, and archive the WP once its Definition of Done is verified.
 
 ### E. Project Sequencing & Dependencies
-1. **Phase 1 [ACTIVE]:** `docs/projects/route-scout-cloud/`.
-2. **Phase 2 [QUEUED]:** `docs/projects/android-route-client/`, blocked until Phase 1 is Done.
+1. **Phase 1 [COMPLETE — BYOD]:** `docs/projects/route-scout-cloud/` (Stripe prepaid billing deferred indefinitely under the open-source Bring-Your-Own-Deploy model).
+2. **Phase 2 [QUEUED]:** `docs/projects/android-route-client/`.
 
 ---
 

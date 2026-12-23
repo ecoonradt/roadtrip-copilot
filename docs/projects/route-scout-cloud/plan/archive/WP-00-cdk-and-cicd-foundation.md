@@ -162,12 +162,12 @@ A standalone, strict TypeScript AWS CDK v2 package at the repository root:
 * **2026-10-18 — Bundled Sample Itinerary Inside `route-builder/` Docker Context:**
   * Because `lambda.DockerImageCode.fromImageAsset('../route-builder')` scopes the Docker build context to `route-builder/`, `route-builder/itineraries/sample_itinerary.json` was placed inside `route-builder/` and copied in `Dockerfile` to `/app/itineraries/sample_itinerary.json` (`WORKDIR /app/route-builder`), matching `ItineraryStorageService`'s `path.resolve(process.cwd(), '..', 'itineraries')` lookup without modifying application code.
 * **2026-10-18 — AWS Project SCP Blocks `iam:CreateOpenIDConnectProvider` ([ADR-0006](../../decisions/0006-aws-project-scp-iam-ci-deployer.md)):**
-  * During the first `./scripts/deploy_cloud.sh` run, CloudFormation failed on `GitHubOidcProvider` (`Custom::AWSCDKOpenIdConnectProvider`) because the mandatory AWS Project Service Control Policy (`p-xfrfnt7k`, statement `DenyIAMRestrictedActions`) denies `"iam:*Provider*"` unless the user irreversibly activates Advanced AWS Features at `settings.aws.com`.
+  * During the first `./scripts/deploy_cloud.sh` run, CloudFormation failed on `GitHubOidcProvider` (`Custom::AWSCDKOpenIdConnectProvider`) because the mandatory AWS Project Service Control Policy (`<SCP_ID>`, statement `DenyIAMRestrictedActions`) denies `"iam:*Provider*"` unless the user irreversibly activates Advanced AWS Features at `settings.aws.com`.
   * **Adjustment:** Recorded [ADR-0006](../../decisions/0006-aws-project-scp-iam-ci-deployer.md) and updated `RoadtripCopilotCloudStack` to provision a dedicated, least-privilege IAM deployment user (`roadtrip-copilot-github-actions-deployer`) and deployment role (`roadtrip-copilot-github-actions-deploy`) by default (while still supporting an external `githubOidcProviderArn` if supplied), and updated `.github/workflows/deploy.yml` to authenticate via `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` secrets and `AWS_ROLE_ARN` + `AWS_REGION` variables.
 
 ---
 
 ## 6. Next Session Handoff
 
-* **Current State:** Milestone 0 (`WP-00-cdk-and-cicd-foundation.md`) is completed, deployed live to AWS (`https://d1xgc9hp77qmo9.cloudfront.net` in `us-east-2`), verified in the browser, and archived to `plan/archive/WP-00-cdk-and-cicd-foundation.md`.
+* **Current State:** Milestone 0 (`WP-00-cdk-and-cicd-foundation.md`) is completed, deployed live to AWS (`https://<distribution>.cloudfront.net` in `us-east-2`), verified in the browser, and archived to `plan/archive/WP-00-cdk-and-cicd-foundation.md`.
 * **Next Immediate Step:** Kick off **Milestone 1 (`WP-01-dual-mode-oidc-auth.md`)** on a new milestone branch after `M0` merges to `main`: draft `plan/active/WP-01-dual-mode-oidc-auth.md` for user alignment per `WORKING_MODEL.md` Section 5 Phase A.

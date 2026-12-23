@@ -42,11 +42,11 @@ else
     export ANDROID_HOME="$HOME/Android/Sdk"
   fi
 
-  if [ -n "${ANDROID_HOME:-}" ] || [ -n "${ANDROID_SDK_ROOT:-}" ] || [ -f "$ROOT_DIR/local.properties" ] || [ -d "$HOME/Android/Sdk" ]; then
-    cd "$ROOT_DIR"
+  if [ -n "${ANDROID_HOME:-}" ] || [ -n "${ANDROID_SDK_ROOT:-}" ] || [ -f "$ROOT_DIR/android/local.properties" ] || [ -d "$HOME/Android/Sdk" ]; then
+    cd "$ROOT_DIR/android"
     ./gradlew testDebugUnitTest
   else
-    echo "Warning: Android SDK not detected (no ANDROID_HOME, ANDROID_SDK_ROOT, local.properties, or $HOME/Android/Sdk). Skipping Android tests."
+    echo "Warning: Android SDK not detected (no ANDROID_HOME, ANDROID_SDK_ROOT, android/local.properties, or $HOME/Android/Sdk). Skipping Android tests."
   fi
 fi
 

@@ -3,7 +3,7 @@
 * **Date:** 2026-11-01
 * **Status:** Accepted (updated for OpenRouter per [ADR-0014](0014-openrouter-unified-ai-gateway.md))
 * **Deciders:** Eric, Antigravity
-* **Related Work Package:** [`WP-04.5`](../plan/active/WP-04.5-user-spend-tracking.md)
+* **Related Work Package:** [`WP-04.5`](../plan/archive/WP-04.5-user-spend-tracking.md)
 
 > **AI Provider Update:** This ADR originally included an internal AWS Bedrock Price List S3 cache, weekly EventBridge Lambda, CloudWatch/SNS `ALERT_EMAIL` alarm, and `npm run refresh:pricing`. [ADR-0014](0014-openrouter-unified-ai-gateway.md) retired Amazon Bedrock and its pricing-refresh infrastructure in favor of `OpenRouterHarnessAdapter` reporting OpenRouter's direct per-call `usage.cost`. The provider-neutral `onUsage` callback seam on `AiHarnessAdapter`, external tool/AWS infra list-rate constants, atomic `users/{email}/spend.json` ledger, and inspection endpoints remain active unchanged.
 
@@ -61,7 +61,7 @@ Chosen Option: **Option C**.
 
 ## 5. Implementation Notes & Code Touchpoints
 
-* Work Package: [`WP-04.5-user-spend-tracking.md`](../plan/active/WP-04.5-user-spend-tracking.md)
+* Work Package: [`WP-04.5-user-spend-tracking.md`](../plan/archive/WP-04.5-user-spend-tracking.md)
 * Spend types & math: `route-builder/server/types/spend.ts`, `route-builder/server/services/spendMath.ts`
 * OpenRouter usage metering: `route-builder/server/services/ai/openrouter/openrouterService.ts`
 * Ledger & instrumentation: `route-builder/server/services/spendLedgerService.ts`, `route-builder/server/services/ai/aiService.ts`, `route-builder/server/services/scout/scoutService.ts`, `route-builder/server/services/scout/scoutTools.ts`, `route-builder/server/services/itineraryStorageService.ts`

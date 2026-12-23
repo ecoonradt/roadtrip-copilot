@@ -1,67 +1,90 @@
-# Roadtrip Co-Pilot Cloud Infrastructure (`infra/`)
+# Deploy Your Own — AWS CDK (`infra/`)
 
-This directory contains the AWS Cloud Development Kit (CDK) infrastructure as code for the Roadtrip Co-Pilot serverless cloud stack (`RoadtripCopilotCloudStack`), targeting `us-east-2`.
-
-## Architecture Overview
-
-* **Static Hosting:** Amazon S3 bucket (`StaticSiteBucket`) fronted by Amazon CloudFront with Origin Access Control (OAC) and single-page application (SPA) client-side rewrite functions.
-* **App Data Persistence:** Amazon S3 bucket (`AppDataBucket`) holding user itineraries with encryption and non-public access controls.
-* **Backend API & Web Studio:** Bundled Node.js 24 / Fastify server (`NodejsFunction`) with the official AWS Lambda Web Adapter layer (`LambdaAdapterLayerX86`) for streaming HTTP responses without Docker/ECR builds.
-* **Security & Auth:** SSM Parameter Store integration (`/roadtrip-copilot/*`) with KMS decryption, and origin verification header (`x-copilot-origin-verify`) between CloudFront and Lambda.
-* **AI Engine:** OpenRouter unified gateway configured via SSM SecureString `/roadtrip-copilot/openrouter-api-key` (`~google/gemini-hydrogen-latest` default for Route Scout and `~anthropic/claude-haiku-latest` default for Copywriter).
+This directory contains the AWS Cloud Development Kit (CDK) blueprint (`RoadtripCopilotCloudStack`) for running your own isolated, serverless copy of the **Route Builder Web Studio** on AWS with ~\$0/month idle cost.
 
 ---
 
-## Day-0: Bootstrapping a New AWS Environment
+## Stack Overview
 
-When setting up Roadtrip Co-Pilot in a new or clean AWS account:
+* **Static Hosting:** Private S3 bucket (`StaticSiteBucket`) served via CloudFront with Origin Access Control (OAC) and SPA fallback routing.
+* **App Data Storage:** Private S3 bucket (`AppDataBucket`) storing per-user itineraries, model settings, and spend ledgers (`users/{safeEmail}/*.json`) with `ETag` conditional writes.
+* **Backend API:** Bundled Node.js 24 / Fastify Lambda (`NodejsFunction`) with the AWS Lambda Web Adapter layer (`LambdaAdapterLayerX86`) for native SSE response streaming behind CloudFront `/api/*`.
+* **Auth & Secrets:** Dual-mode Google OIDC authentication (`ALLOWED_EMAILS` allowlist) with runtime secrets resolved from AWS Systems Manager Parameter Store (`/roadtrip-copilot/*`) and an origin verification header (`x-copilot-origin-verify`) between CloudFront and Lambda.
+* **AI Gateway:** OpenRouter (`OPENROUTER_API_KEY` from SSM) with per-user model curation and exact per-call cost metering.
+
+---
+
+## Day-0: Deploy to Your Own AWS Account
 
 ### 1. Prerequisites
-* AWS CLI installed and configured with administrator credentials (`aws sts get-caller-identity`).
+* An AWS account and CLI credentials (`aws sts get-caller-identity`).
 * Node.js 24 LTS (`>=24`) and npm 10+.
+* A **Google OAuth 2.0 Web Client** (you'll add your CloudFront callback URL `https://<distribution>.cloudfront.net/api/auth/callback/google` after the first deploy).
+* An **OpenRouter API key** (optional: also Google Places API New and Brave Search API keys for Route Scout grounding tools).
 
 ### 2. Bootstrap AWS CDK
-Synthesize the CDK bootstrapping resources in the target account and region:
+Replace `<ACCOUNT_ID>` and `<REGION>` (e.g., `us-east-2`):
 ```bash
-npx cdk bootstrap aws://<ACCOUNT_ID>/us-east-2
+npx cdk bootstrap aws://<ACCOUNT_ID>/<REGION>
 ```
 
-### 3. Bootstrap CI/CD OIDC Federation & Deploy Role
-Run the standalone bootstrap script to create the GitHub Actions OIDC Provider (`token.actions.githubusercontent.com`) and the scoped deployment IAM role (`roadtrip-copilot-github-actions-deploy`):
+### 3. Populate SSM Parameter Store (`/roadtrip-copilot/*`)
+Create the following parameters in your target region (use `--type SecureString` for secrets):
+
+| SSM Parameter | Type | Purpose |
+| :--- | :--- | :--- |
+| `/roadtrip-copilot/google-client-id` | `String` | Google OAuth 2.0 Web Client ID |
+| `/roadtrip-copilot/google-client-secret` | `SecureString` | Google OAuth 2.0 Web Client Secret |
+| `/roadtrip-copilot/jwt-secret` | `SecureString` | Random HMAC-SHA256 signing secret for session cookies & Bearer JWTs |
+| `/roadtrip-copilot/allowed-emails` | `String` | Comma-separated allowlist of authorized Google email addresses |
+| `/roadtrip-copilot/origin-verify-secret` | `String` | Random shared secret sent by CloudFront to Lambda (`x-copilot-origin-verify`) |
+| `/roadtrip-copilot/openrouter-api-key` | `SecureString` | OpenRouter API key for AI copywriting & Route Scout |
+| `/roadtrip-copilot/google-places-api-key` | `SecureString` | *(Optional)* Google Places API (New) key for place resolution |
+| `/roadtrip-copilot/brave-search-api-key` | `SecureString` | *(Optional)* Brave Search API key for web search |
+
+### 4. Bootstrap Keyless GitHub Actions OIDC *(for CI/CD)*
+Run from the repository root to create the GitHub OIDC provider and scoped deployment IAM role (`roadtrip-copilot-github-actions-deploy`):
 ```bash
-./scripts/bootstrap_ci_oidc.sh ecoonradt/roadtrip-copilot us-east-2
+./scripts/bootstrap_ci_oidc.sh <owner>/<repo> <REGION>
 ```
-This script:
-- Idempotently creates or verifies the IAM OpenID Connect Provider.
-- Configures the assume-role trust policy with dual-format GitHub subject verification (matching both classic `repo:org/repo:*` and immutable ID format `repo:owner@id/repo@id:*`).
-- Attaches the least-privilege `RoadtripCopilotDeployerPolicy` for CDK deployments, ECR Public container pulls, S3 static asset sync, CloudFront cache invalidation, and SSM parameter management.
 
-### 4. Configure GitHub Repository Variables
-In your GitHub repository settings (**Settings -> Secrets and variables -> Actions -> Variables**):
-* Set `AWS_ROLE_ARN` = `arn:aws:iam::<ACCOUNT_ID>:role/roadtrip-copilot-github-actions-deploy`
-* Set `AWS_REGION` = `us-east-2`
+### 5. Configure GitHub Actions Variables & Secrets
+In your fork/repository (**Settings → Secrets and variables → Actions**):
 
-> **Note on GitHub Secrets:** Static `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets are **not required**. Authentication is 100% keyless via short-lived OIDC web identity tokens.
+* **Variables:**
+  * `AWS_ROLE_ARN` = `arn:aws:iam::<ACCOUNT_ID>:role/roadtrip-copilot-github-actions-deploy`
+  * `AWS_REGION` = `<REGION>` (e.g., `us-east-2`)
+  * `ALLOWED_HOSTS` *(optional)* — comma-separated allowed viewer hostnames
+  * `PUBLIC_BASE_URL` *(optional)* — custom public base URL if using a custom domain
+* **Secrets:**
+  * `ORIGIN_VERIFY_SECRET` *(optional)* — if passing directly during deploy
+
+Static `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` secrets are not required.
+
+> **Fork note:** `.github/workflows/deploy.yml` skips automatic deployment on push when `AWS_ROLE_ARN` is unset, so forks run CI verification cleanly without failed deploy checks.
 
 ---
 
-## Day-1+: CI/CD & Local Development
+## Deploying & Operating
 
-### Automated GitHub Actions Deployments
-Every push to `main` triggers `.github/workflows/deploy.yml`:
-1. Requests an OIDC JSON Web Token (JWT) from GitHub Actions with `id-token: write`.
-2. Assumes `roadtrip-copilot-github-actions-deploy` via `aws-actions/configure-aws-credentials@v4`.
-3. Runs `./scripts/deploy_cloud.sh`, which compiles the web studio, deploys the CDK stack, syncs static assets to S3, invalidates CloudFront, and validates health via `/api/health`.
+### Automated GitHub Actions Deploys
+Once `AWS_ROLE_ARN` and `AWS_REGION` are set, pushes to `main` (and manual `workflow_dispatch` runs) execute CI verification and run `./scripts/deploy_cloud.sh`.
 
-### Manual Cloud Deployment
-To deploy manually from your workstation:
+### Manual Deploy from Workstation
 ```bash
-./scripts/deploy_cloud.sh
+AWS_REGION=<REGION> ./scripts/deploy_cloud.sh
+```
+Builds Route Builder, deploys `RoadtripCopilotCloudStack`, syncs static assets to S3, invalidates CloudFront, and runs a `/api/health` smoke check.
+
+### Spend Inspection & Diagnostics
+```bash
+./scripts/check_spend.sh --cloud                  # Raw list-rate per-user spend from S3
+./scripts/check_spend.sh --cloud --aws-bill --aws-metrics
 ```
 
-### Running Verification Tests
+### CDK Verification Tests
 ```bash
 cd infra
-npm test            # Run CDK Vitest unit tests
-npx cdk synth       # Validate CloudFormation synthesis
+npm test            # Vitest CDK stack assertions
+npx cdk synth       # Synthesize CloudFormation template
 ```

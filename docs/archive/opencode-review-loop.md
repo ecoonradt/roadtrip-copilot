@@ -30,7 +30,7 @@ Sources: OpenCode V2 `/docs/skills/`, `/docs/commands/`, `/docs/agents/`; instal
 
 ## Validation Notes
 
-- OpenCode CLI API calls without `location[directory]` resolve to the service's default location (`/home/eric` here), not necessarily the shell working directory. Validate this project with the documented deep-object location query.
+- OpenCode CLI API calls without `location[directory]` resolve to the service's default location (`$HOME`), not necessarily the shell working directory. Validate this project with the documented deep-object location query.
 - `/api/command` intentionally returns only command name/description, not model/routing fields. Validate those against parsed Markdown frontmatter and the documented command-selection rules; validate the worker's actual model using registered agent and successful child-session metadata, not self-identification.
 
 ## Verified Outcome

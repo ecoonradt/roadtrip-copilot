@@ -10,9 +10,9 @@
 ## 1. Context & Problem Statement
 During the first live deployment of `RoadtripCopilotCloudStack` (`./scripts/deploy_cloud.sh`) in Milestone 0, CloudFormation successfully built and pushed the Fastify container image to ECR and created the S3 buckets and CloudFront Origin Access Control, but failed on `GitHubOidcProvider` (`Custom::AWSCDKOpenIdConnectProvider`) with:
 
-> `AccessDenied: ... is not authorized to perform: iam:CreateOpenIDConnectProvider on resource: arn:aws:iam::597787441620:oidc-provider/token.actions.githubusercontent.com with an explicit deny in a service control policy: arn:aws:organizations::882166532917:policy/o-n3a4nwcfi1/service_control_policy/p-xfrfnt7k`
+> `AccessDenied: ... is not authorized to perform: iam:CreateOpenIDConnectProvider on resource: arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com with an explicit deny in a service control policy: arn:aws:organizations::<ORG_ID>:policy/<ORG_ID_SHORT>/service_control_policy/<SCP_ID>`
 
-Inspecting the AWS documentation for the new AWS project experience ([Managed policies for your organization](https://docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html)) revealed that the mandatory Service Control Policy (`p-xfrfnt7k`) includes statement `Sid: DenyIAMRestrictedActions`, which explicitly blocks `"iam:*Provider*"` (preventing `iam:CreateOpenIDConnectProvider`) unless the user permanently converts their account via "Activate advanced AWS features" at `settings.aws.com`.
+Inspecting the AWS documentation for the new AWS project experience ([Managed policies for your organization](https://docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html)) revealed that the mandatory Service Control Policy (`<SCP_ID>`) includes statement `Sid: DenyIAMRestrictedActions`, which explicitly blocks `"iam:*Provider*"` (preventing `iam:CreateOpenIDConnectProvider`) unless the user permanently converts their account via "Activate advanced AWS features" at `settings.aws.com`.
 
 Additionally, the Free Tier SCP (`Sid: DenySecurity`) blocks `secretsmanager:CreateSecret` while permitting AWS Systems Manager Parameter Store (`ssm:PutParameter` `SecureString`).
 
