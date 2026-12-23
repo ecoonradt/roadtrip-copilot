@@ -153,9 +153,8 @@ Direct single-agent collaboration is the **default** across the repository; mult
 3. **Opt-In Orchestration & Subagents:** Multi-agent orchestration (such as Antigravity's native Orchestrator mode / subagents or OpenCode's `.opencode/` pipeline) is used only when the developer selects that mode or explicitly requests delegation/parallelism. When delegated, workers receive disjoint file scopes, never decide architecture or invent silent fallbacks, and any worker self-report is never treated as proof—the primary session must still audit `git diff` and run verification commands directly.
 4. **Surprises escalate.** Log tactical/API quirks in the active WP's Discoveries log; if an unexpected constraint forces a genuine architectural change, stop and consult the user before recording an ADR or writing any workaround (Rule 13).
 
-**Harness-specific mechanics are deliberately NOT defined here.** Consult your harness adapter for tool names, rules, and workflow skills:
+**Harness-specific mechanics are deliberately NOT defined here.** When using a harness with checked-in adapters, consult its directory:
 
-* **Antigravity:** `.agents/rules/antigravity-harness.md` and `.agents/skills/`
 * **OpenCode:** `.opencode/rules/harness.md` (OpenCode-specific opt-in workflow)
 
 ### D. Session Lifecycle

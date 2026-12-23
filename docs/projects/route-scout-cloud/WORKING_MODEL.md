@@ -86,7 +86,7 @@ Before editing code on any multi-file slice or feature task:
 When the user explicitly selects an orchestrator mode or requests subagent parallelism:
 * Keep task scopes disjoint across parallel workers and pass full file paths, invariants, and negative constraints.
 * Never treat a subagent's self-report as proof—the primary session remains accountable for inspecting the full `git diff` and running all verification commands directly.
-* Harness-specific rules live in [`.agents/rules/antigravity-harness.md`](../../../.agents/rules/antigravity-harness.md) (Antigravity) and [`.opencode/rules/harness.md`](../../../.opencode/rules/harness.md) (OpenCode opt-in).
+* Harness-specific rules for OpenCode opt-in orchestration live in [`.opencode/rules/harness.md`](../../../.opencode/rules/harness.md).
 
 ### C. Pre-PR Quality Checklist (Mandatory Before Handing Off Diffs)
 Before presenting any slice or PR for review, inspect the complete `git diff` against these 8 checks and fix every confirmed defect:
