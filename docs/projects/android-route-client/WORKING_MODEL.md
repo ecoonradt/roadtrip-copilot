@@ -14,7 +14,7 @@
 
 ## 1. Project Mission & Two-Tier Architecture
 
-This project evolves the **Roadtrip Co-Pilot Android App (`app/`)** from a read-only itinerary player into an interactive co-pilot supporting:
+This project evolves the **Roadtrip Co-Pilot Android App (`android/app/`)** from a read-only itinerary player into an interactive co-pilot supporting:
 * **Tier 1 (100% Offline & Free Forever):** Skipping/deleting stops, dwell time adjustments, local schedule cascade recalculations, and dynamic Google Maps URL generation on-device. Operates strictly under **Rule 1** (zero cloud dependencies in the drive loop).
 * **Tier 2 (Online Only & Authenticated/Metered):** 2-way S3 cloud itinerary synchronization and conversational Route Scout chat in a native modal bottom sheet.
 
@@ -40,7 +40,7 @@ flowchart TD
 ```
 
 ### Tier 1: The Architectural North Star
-* **Location:** [`android_route_editing_and_cloud_client.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/android-route-client/android_route_editing_and_cloud_client.md)
+* **Location:** [`android_route_editing_and_cloud_client.md`](../../../docs/projects/android-route-client/android_route_editing_and_cloud_client.md)
 * **Role:** Architectural specification for offline cascade, hot-reloading `CopilotService`, Credential Manager auth, and bottom sheet UI.
 
 ### Tier 2: The Phase Roadmap
@@ -55,18 +55,18 @@ flowchart TD
 
 ## 3. Architecture Decision Records (ADRs)
 
-All architectural decisions made during the Android client project are indexed in [`DECISIONS.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/android-route-client/DECISIONS.md) and stored in [`decisions/`](file:///home/eric/code/roadtrip-copilot/docs/projects/android-route-client/decisions/).
+All architectural decisions made during the Android client project are indexed in [`DECISIONS.md`](../../../docs/projects/android-route-client/DECISIONS.md) and stored in [`decisions/`](../../../docs/projects/android-route-client/decisions/).
 
 The project has three foundational decisions pre-recorded:
-* [`ADR-0001`](file:///home/eric/code/roadtrip-copilot/docs/projects/android-route-client/decisions/0001-two-tier-offline-core-vs-metered-cloud.md): Two-Tier Architecture (Offline Core vs. Metered Cloud).
-* [`ADR-0002`](file:///home/eric/code/roadtrip-copilot/docs/projects/android-route-client/decisions/0002-native-android-credential-manager.md): Native Android Credential Manager for Google OIDC Token Exchange.
-* [`ADR-0003`](file:///home/eric/code/roadtrip-copilot/docs/projects/android-route-client/decisions/0003-phone-screen-only-editing-ux.md): Phone-Screen-Only Route Editing & Scout UX (enforcing Android Auto distraction compliance).
+* [`ADR-0001`](../../../docs/projects/android-route-client/decisions/0001-two-tier-offline-core-vs-metered-cloud.md): Two-Tier Architecture (Offline Core vs. Metered Cloud).
+* [`ADR-0002`](../../../docs/projects/android-route-client/decisions/0002-native-android-credential-manager.md): Native Android Credential Manager for Google OIDC Token Exchange.
+* [`ADR-0003`](../../../docs/projects/android-route-client/decisions/0003-phone-screen-only-editing-ux.md): Phone-Screen-Only Route Editing & Scout UX (enforcing Android Auto distraction compliance).
 
 ---
 
 ## 4. Author-Controlled Vertical-Slice Execution
 
-As with the cloud project, execution in Phase 2 follows the **author-controlled vertical-slice model** and **Pre-PR Quality Checklist** defined in [`route-scout-cloud/WORKING_MODEL.md`](file:///home/eric/code/roadtrip-copilot/docs/projects/route-scout-cloud/WORKING_MODEL.md#4-author-controlled-vertical-slice-execution--pre-pr-quality-protocol):
+As with the cloud project, execution in Phase 2 follows the **author-controlled vertical-slice model** and **Pre-PR Quality Checklist** defined in [`route-scout-cloud/WORKING_MODEL.md`](../../../docs/projects/route-scout-cloud/WORKING_MODEL.md#4-author-controlled-vertical-slice-execution--pre-pr-quality-protocol):
 * **Upfront Design & Slice Briefs:** Align on Kotlin interfaces, coroutine dispatcher & cancellation invariants, XML/Compose UI bounds, and failure behavior before editing multi-file slices.
 * **Direct Execution (Opt-In Orchestration):** Implement vertical slices directly in the developer's chosen model by default (porting math engines like `OfflineCascadeEngine.kt` / `GoogleMapsUrlGenerator.kt`, ViewBindings, and Robolectric/JUnit unhappy-path tests end-to-end), using native or harness orchestration only when explicitly chosen.
 * **Verification:** Personally audit the full `git diff` against Android Auto distraction compliance (Rule 6), 100% offline drive-loop isolation (Rule 1), and run `./gradlew testDebugUnitTest` (plus `./scripts/ci_check.sh`) before handing off diffs.

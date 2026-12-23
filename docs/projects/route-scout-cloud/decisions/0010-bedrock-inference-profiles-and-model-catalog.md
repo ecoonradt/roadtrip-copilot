@@ -11,7 +11,7 @@
 ---
 
 ## 1. Context & Problem Statement
-While preparing Milestone 3 (`AwsBedrockHarnessAdapter` in `us-east-2`), read-only verification against the project's AWS account (`597787441620`, assigned region `us-east-2`) using `aws bedrock list-foundation-models` and `aws bedrock list-inference-profiles`, plus attempted `aws bedrock-runtime converse` calls, surfaced three operational realities that differ from idealized documentation examples:
+While preparing Milestone 3 (`AwsBedrockHarnessAdapter` in `us-east-2`), read-only verification against the project's AWS account (assigned region `us-east-2`) using `aws bedrock list-foundation-models` and `aws bedrock list-inference-profiles`, plus attempted `aws bedrock-runtime converse` calls, surfaced three operational realities that differ from idealized documentation examples:
 
 1. **Inference Profile Requirement (`INFERENCE_PROFILE` vs. `ON_DEMAND`):**
    In `us-east-2`, many frontier models on Amazon Bedrock (including `moonshotai.kimi-k3`, `amazon.nova-2-lite-v1:0`, `amazon.nova-pro-v1:0`, `anthropic.claude-*`, `openai.gpt-6-*`, `xai.grok-*`, and `meta.llama4-*`) advertise `inferenceTypesSupported: ["INFERENCE_PROFILE"]` rather than direct `ON_DEMAND` foundation-model invocation. Invoking their bare foundation model ID (e.g., `moonshotai.kimi-k3` or `amazon.nova-pro-v1:0`) throws `ValidationException: Invocation of model ID ... with on-demand throughput isn’t supported. Retry your request with the ID or ARN of an inference profile that contains this model`. Invoking their system-defined US inference profile (`us.moonshotai.kimi-k3`, `us.amazon.nova-2-lite-v1:0`, `us.amazon.nova-pro-v1:0`) is the required invocation form in `us-east-2`, and live `Converse` calls on the default profiles succeed on the project account (§6).
@@ -60,7 +60,7 @@ Chosen Option: **Option B**.
 
 ## 6. Account Plan & Bedrock Access Status
 
-The project AWS account (`597787441620`) operates on a `PAID` plan with Advanced Features enabled, and the earlier account-level Bedrock `Error 002` restriction has been resolved: live `bedrock-runtime:Converse` calls in `us-east-2` succeed on the configured defaults (`us.amazon.nova-2-lite-v1:0` and `us.moonshotai.kimi-k3`).
+The project AWS account operates on a `PAID` plan with Advanced Features enabled, and the earlier account-level Bedrock `Error 002` restriction has been resolved: live `bedrock-runtime:Converse` calls in `us-east-2` succeed on the configured defaults (`us.amazon.nova-2-lite-v1:0` and `us.moonshotai.kimi-k3`).
 
 Operational invariants:
 

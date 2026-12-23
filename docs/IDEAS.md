@@ -13,8 +13,8 @@ This document captures architectural concepts, feature proposals, and community 
     * Trigger paths: `route-builder/**`, `infra/**`, `scripts/ci_check.sh`, `scripts/deploy_cloud.sh`.
     * Steps: Node 24 setup, `npm run lint`, `npm test` across Fastify and React, `npm run build`, CDK unit assertions (`vitest run`), and `cdk synth`.
   * **Android Native Co-Pilot Job:**
-    * Trigger paths: `app/**`, `gradle/**`, `build.gradle.kts`, `settings.gradle.kts`.
-    * Steps: JDK 17 setup, Android SDK setup (e.g. `android-actions/setup-android@v3` with command-line tools and platform API 34), Gradle dependency caching, and `./gradlew testDebugUnitTest`.
+    * Trigger paths: `android/**`.
+    * Steps: JDK 17 setup, Android SDK setup (e.g. `android-actions/setup-android@v3` with command-line tools and platform API 34), Gradle dependency caching, and `cd android && ./gradlew testDebugUnitTest`.
   * **Unified Local Verification (`scripts/ci_check.sh`):**
     * Retain the existing local script with `--skip-android` and `--skip-web` flags so developers working exclusively on one subsystem can run end-to-end verification without needing the other toolchain installed locally.
 * **Roadmap Alignment:** Implement as part of Phase 2 preparation or when kicking off [`projects/android-route-client`](projects/android-route-client/WORKING_MODEL.md).

@@ -1,7 +1,7 @@
 # Car App Library Notification Experiment — Research and Implementation Plan
 
 **Prepared:** October 6, 2026  
-**Repository inspected:** `/home/eric/code/roadtrip-copilot`  
+**Repository inspected:** `roadtrip-copilot`  
 **Source baseline inspected:** `f97d4bcbcd5f6d0489438aefae9dc98768906d76` on `main`  
 **Status:** Research complete; implementation, builds, installation, and validation have NOT been performed.  
 **Audience:** An implementing agent that should be able to follow this plan without rediscovering the architecture or guessing library APIs.

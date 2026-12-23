@@ -29,7 +29,8 @@ roadtrip-copilot/
 │       └── review-loop/
 │           └── SKILL.md       # Model-independent main review + bounded DeepSeek fix loop
 ├── AGENTS.md                  # Shared developer and agent handbook
-├── README.md                  # Project overview and setup guide
+├── LICENSE                    # MIT License
+├── README.md                  # Concise system overview, BYOD intro & subproject links
 ├── itineraries/               # Workspace itineraries directory (git-ignored custom routes)
 │   ├── .gitignore             # Ignores *.json (user-saved routes are never committed)
 │   └── .gitkeep               # Keeps the empty workspace directory in a fresh checkout
@@ -62,12 +63,14 @@ roadtrip-copilot/
 │       ├── openrouter_provider_and_model_settings.md # Completed OpenRouter gateway, Bedrock retirement & settings task
 │       └── route_builder_research_and_architecture.md # Technical specification & domain architecture
 ├── scripts/                   # Verification, deployment & environment scripts
+│   ├── bootstrap_ci_oidc.sh   # Day-0 GitHub Actions OIDC provider & deployer role bootstrapper
 │   ├── check_spend.sh         # Per-user spend ledger inspection & AWS billing/diagnostics CLI
 │   ├── ci_check.sh            # Unified CI verification (route-builder, infra CDK, Android)
 │   ├── deploy_cloud.sh        # Unified cloud deployment (CDK deploy, S3 sync, CloudFront invalidation, smoke check)
 │   ├── run_dhu.sh             # Desktop Head Unit runner for Android Auto testing
 │   └── setup_env.sh           # Environment setup & dependency validation
-├── infra/                     # AWS CDK TypeScript infrastructure-as-code
+├── infra/                     # AWS CDK TypeScript infrastructure-as-code (BYOD AWS blueprint)
+│   ├── README.md              # Deploy Your Own (AWS CDK) guide
 │   ├── bin/
 │   │   └── infra.ts           # CDK app entrypoint & stack instantiation (selected Region)
 │   ├── lib/
@@ -77,9 +80,6 @@ roadtrip-copilot/
 │   ├── cdk.json               # AWS CDK execution configuration
 │   ├── package.json           # CDK dependencies & scripts (build, test, synth, deploy)
 │   └── tsconfig.json          # Strict TypeScript configuration
-├── gradlew, gradlew.bat       # Gradle wrapper executable
-├── settings.gradle.kts        # Multi-project gradle settings
-├── build.gradle.kts           # Root build configuration
 ├── route-builder/             # Full-Stack Web Studio
 │   ├── AGENTS.md              # Route Builder subproject agent handbook & directory structure
 │   ├── README.md              # User-facing web studio documentation & setup
@@ -113,35 +113,42 @@ roadtrip-copilot/
 │   │   ├── constants/         # aiCopy.ts (provider-neutral AI-disabled UI copy)
 │   │   └── types/             # Frontend data models (auth, routing, ai, scout, settings, spend)
 │   └── e2e/                   # Playwright header/account/session checks (*.browser.ts). Vitest files live next to the modules they test.
-└── app/
-    ├── build.gradle.kts       # App module dependencies & SDK config
-    └── src/
-        ├── test/              # JUnit & Robolectric unit tests (RouteRepositoryTest, RouteListScreenTest, ItineraryTest, WaypointRowModelTest)
-        └── main/
-            ├── AndroidManifest.xml
-            ├── res/
-            │   ├── layout/    # Dashboard (activity_main.xml, incl. collapsible read-only Itinerary card), route library bottom sheet (bottom_sheet_routes.xml, item_route_manage.xml), itinerary stop row (item_waypoint_row.xml)
-            │   ├── drawable/  # Vector assets
-            │   └── xml/
-            │       └── automotive_app_desc.xml
-            └── java/com/roadtrip/copilot/
-                ├── MainActivity.kt        # Phone dashboard, active route card, read-only itinerary progress list, route library sheet, SAF import & volume calibration
-                ├── CopilotService.kt      # Foreground service lifecycle, dynamic route loading & pace telemetry
-                ├── LocationTracker.kt     # Event-driven GPS, sequential progression & pace resolution
-                ├── AudioDuckEngine.kt     # Audio focus, stream routing & TTS manager
-                ├── NotificationEngine.kt  # Android Auto MessagingStyle heads-up cards
-                ├── NotificationReceiver.kt# Broadcast receiver for AA voice reply & dismiss
-                ├── car/                   # Android Auto In-Car UI (Android for Cars App Library)
-                │   ├── CopilotCarAppService.kt   # Automotive app service & host validator
-                │   ├── CopilotCarSession.kt      # Automotive session manager
-                │   ├── CopilotDashboardScreen.kt # PaneTemplate car dashboard with live telemetry
-                │   ├── WaypointListScreen.kt     # ListTemplate for chronological milestones
-                │   ├── RouteListScreen.kt        # Dynamic ListTemplate with 6-item pagination & distraction compliance
-                │   └── SettingsScreen.kt         # ListTemplate for audio ducking toggles & calibration
-                └── model/
-                    ├── RouteRepository.kt # Singleton scanning storage & dynamic ingestion, StateFlow<List<RouteOption>>
-                    ├── RouteOption.kt     # Unified route metadata class
-                    ├── WaypointRowModel.kt# Pure presentation mapper for the phone itinerary list (passed/next/upcoming, arrive/stay/depart text)
-                    ├── AssetProvider.kt   # Interface abstraction for pure JVM unit testing
-                    └── ItineraryModels.kt # Itinerary data classes (V1 & V2 schemas), pace resolution
+└── android/                   # Optional Android Auto Co-Pilot native app (Gradle root)
+    ├── README.md              # Android setup, DHU emulation & in-car controls
+    ├── gradlew, gradlew.bat   # Gradle wrapper executables
+    ├── gradle/                # Gradle wrapper config & artifacts
+    ├── gradle.properties      # Gradle JVM & Android properties
+    ├── settings.gradle.kts    # Multi-project Gradle settings
+    ├── build.gradle.kts       # Root Gradle build configuration
+    └── app/
+        ├── build.gradle.kts   # App module dependencies & SDK config
+        └── src/
+            ├── test/              # JUnit & Robolectric unit tests (RouteRepositoryTest, RouteListScreenTest, ItineraryTest, WaypointRowModelTest)
+            └── main/
+                ├── AndroidManifest.xml
+                ├── res/
+                │   ├── layout/    # Dashboard (activity_main.xml, incl. collapsible read-only Itinerary card), route library bottom sheet (bottom_sheet_routes.xml, item_route_manage.xml), itinerary stop row (item_waypoint_row.xml)
+                │   ├── drawable/  # Vector assets
+                │   └── xml/
+                │       └── automotive_app_desc.xml
+                └── java/com/roadtrip/copilot/
+                    ├── MainActivity.kt        # Phone dashboard, active route card, read-only itinerary progress list, route library sheet, SAF import & volume calibration
+                    ├── CopilotService.kt      # Foreground service lifecycle, dynamic route loading & pace telemetry
+                    ├── LocationTracker.kt     # Event-driven GPS, sequential progression & pace resolution
+                    ├── AudioDuckEngine.kt     # Audio focus, stream routing & TTS manager
+                    ├── NotificationEngine.kt  # Android Auto MessagingStyle heads-up cards
+                    ├── NotificationReceiver.kt# Broadcast receiver for AA voice reply & dismiss
+                    ├── car/                   # Android Auto In-Car UI (Android for Cars App Library)
+                    │   ├── CopilotCarAppService.kt   # Automotive app service & host validator
+                    │   ├── CopilotCarSession.kt      # Automotive session manager
+                    │   ├── CopilotDashboardScreen.kt # PaneTemplate car dashboard with live telemetry
+                    │   ├── WaypointListScreen.kt     # ListTemplate for chronological milestones
+                    │   ├── RouteListScreen.kt        # Dynamic ListTemplate with 6-item pagination & distraction compliance
+                    │   └── SettingsScreen.kt         # ListTemplate for audio ducking toggles & calibration
+                    └── model/
+                        ├── RouteRepository.kt # Singleton scanning storage & dynamic ingestion, StateFlow<List<RouteOption>>
+                        ├── RouteOption.kt     # Unified route metadata class
+                        ├── WaypointRowModel.kt# Pure presentation mapper for the phone itinerary list (passed/next/upcoming, arrive/stay/depart text)
+                        ├── AssetProvider.kt   # Interface abstraction for pure JVM unit testing
+                        └── ItineraryModels.kt # Itinerary data classes (V1 & V2 schemas), pace resolution
 ```

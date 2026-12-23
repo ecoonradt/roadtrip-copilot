@@ -84,6 +84,9 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          build-root-directory: android
 
       - name: Run Android unit tests
+        working-directory: android
         run: ./gradlew testDebugUnitTest --no-daemon

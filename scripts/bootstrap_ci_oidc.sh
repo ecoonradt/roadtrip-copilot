@@ -8,11 +8,16 @@
 #   ./scripts/bootstrap_ci_oidc.sh [GITHUB_REPO] [AWS_REGION]
 #
 # Example:
-#   ./scripts/bootstrap_ci_oidc.sh ecoonradt/roadtrip-copilot us-east-2
+#   ./scripts/bootstrap_ci_oidc.sh <owner>/<repo> us-east-2
 #
 set -euo pipefail
 
-GITHUB_REPO="${1:-${GITHUB_REPO:-ecoonradt/roadtrip-copilot}}"
+GITHUB_REPO="${1:-${GITHUB_REPO:-}}"
+if [ -z "$GITHUB_REPO" ]; then
+  echo "Error: GitHub repository (<owner>/<repo>) is required as the first argument or GITHUB_REPO env var." >&2
+  echo "Usage: $0 <owner>/<repo> [AWS_REGION]" >&2
+  exit 1
+fi
 AWS_REGION="${2:-${AWS_REGION:-${CDK_DEFAULT_REGION:-us-east-2}}}"
 ROLE_NAME="roadtrip-copilot-github-actions-deploy"
 POLICY_NAME="RoadtripCopilotDeployerPolicy"

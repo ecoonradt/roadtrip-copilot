@@ -227,7 +227,7 @@ export class LocalFileSystemStorageService implements IItineraryStorageService {
   constructor(options: LocalFileSystemStorageOptions = {}) {
     const defaultRoot = path.resolve(process.cwd(), '..');
     const defaultItineraries = path.resolve(defaultRoot, 'itineraries');
-    const defaultAssets = path.resolve(defaultRoot, 'app/src/main/assets');
+    const defaultAssets = path.resolve(defaultRoot, 'android/app/src/main/assets');
 
     this.storageDirectories = options.storageDirectories || [
       defaultItineraries,

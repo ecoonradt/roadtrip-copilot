@@ -32,7 +32,11 @@ yes | "$ANDROID_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
 echo "--> Installing platforms;android-34, build-tools;34.0.0, platform-tools..."
 "$ANDROID_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ANDROID_DIR="$(cd "$SCRIPT_DIR/../android" && pwd)"
+
 # 3. Setup Gradle Wrapper
+cd "$ANDROID_DIR"
 if [ ! -f "./gradlew" ]; then
     echo "--> Bootstrapping Gradle 8.7 wrapper..."
     TMP_GRADLE_DIR=$(mktemp -d)
