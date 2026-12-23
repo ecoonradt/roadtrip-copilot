@@ -4,16 +4,6 @@ This document maintains the complete directory structure and architectural compo
 
 ```
 roadtrip-copilot/
-├── .agents/                   # Antigravity rules & workflow skills
-│   ├── rules/
-│   │   └── antigravity-harness.md # Antigravity direct-mode, Gemini 4 & opt-in orchestration rules
-│   └── skills/                # Progressive-disclosure workflow skills
-│       ├── slice-planning/
-│       │   └── SKILL.md       # Author-aligned vertical-slice planning workflow
-│       ├── slice-implement/
-│       │   └── SKILL.md       # Author-gated single-slice execution & wiring workflow
-│       └── pre-pr-audit/
-│           └── SKILL.md       # Pre-PR diff audit & full verification matrix runner
 ├── .github/                   # GitHub Actions CI/CD workflows
 │   └── workflows/
 │       ├── ci.yml             # Pull request and branch verification workflow
