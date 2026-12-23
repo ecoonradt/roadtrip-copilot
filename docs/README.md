@@ -49,7 +49,7 @@ flowchart TD
 * **Key Files:**
   * **[`archive/route_builder_research_and_architecture.md`](archive/route_builder_research_and_architecture.md):** Original research proposal evaluating Web vs. Native Android vs. CLI for the Route Builder. The Web Studio is now in production in `route-builder/` with 200+ passing tests.
   * **[`archive/openrouter_provider_and_model_settings.md`](archive/openrouter_provider_and_model_settings.md):** Completed task specification replacing Amazon Bedrock with `OpenRouterHarnessAdapter` and adding per-user model settings.
-  * **[`archive/opencode-review-loop.md`](archive/opencode-review-loop.md):** Completed setup/validation record for the reusable review loop. Current invocation instructions live in [`.opencode/README.md`](../.opencode/README.md).
+  * **[`archive/opencode-review-loop.md`](archive/opencode-review-loop.md):** Completed setup/validation record for the earlier gated review-loop workflow. Current OpenCode delegation mechanics live in [`.opencode/rules/harness.md`](../.opencode/rules/harness.md).
 
 ### 5. [`IDEAS.md`](IDEAS.md) — Uncommitted Backlog & Incubator
 * **Definition:** The holding ground for feature ideas, future enhancements, and user suggestions that have not yet been scoped into active projects or tactical tasks.

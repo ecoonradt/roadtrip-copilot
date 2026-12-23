@@ -1,7 +1,6 @@
 ---
 description: Read-only adversarial review of a diff against project rules
 mode: subagent
-model: opencode-go/deepseek-v4-pro#max
 permissions:
   - action: "*"
     resource: "*"
