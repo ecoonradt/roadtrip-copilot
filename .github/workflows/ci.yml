@@ -10,8 +10,82 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: Detect Changed Paths
+    runs-on: ubuntu-latest
+    outputs:
+      route_builder: ${{ steps.filter.outputs.route_builder }}
+      infra: ${{ steps.filter.outputs.infra }}
+      android: ${{ steps.filter.outputs.android }}
+
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "route_builder=true" >> "$GITHUB_OUTPUT"
+            echo "infra=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "Non-PR event ($EVENT_NAME): running all CI jobs."
+            exit 0
+          fi
+
+          CHANGED_FILES=$(git -c core.quotepath=false diff --name-only --no-renames "${BASE_SHA}...${HEAD_SHA}")
+          echo "Changed files:"
+          printf '%s\n' "$CHANGED_FILES"
+
+          route_builder=false
+          infra=false
+          android=false
+
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              .github/workflows/ci.yml|scripts/ci_check.sh)
+                route_builder=true
+                infra=true
+                android=true
+                ;;
+              .github/workflows/deploy.yml|scripts/deploy_cloud.sh)
+                route_builder=true
+                infra=true
+                ;;
+              scripts/check_spend.sh)
+                route_builder=true
+                ;;
+              route-builder/*)
+                route_builder=true
+                infra=true
+                ;;
+              infra/*)
+                infra=true
+                ;;
+              android/*)
+                android=true
+                ;;
+            esac
+          done <<< "$CHANGED_FILES"
+
+          echo "route_builder=$route_builder" >> "$GITHUB_OUTPUT"
+          echo "infra=$infra" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "Outputs: route_builder=$route_builder infra=$infra android=$android"
+
   route-builder:
     name: Route Builder Tests & Build
+    needs: changes
+    if: needs.changes.outputs.route_builder == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -39,6 +113,8 @@ jobs:
 
   infra:
     name: AWS CDK Infrastructure Tests & Synth
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -70,6 +146,8 @@ jobs:
 
   android:
     name: Android Unit Tests
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
 
     steps:

@@ -5,33 +5,44 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 SKIP_ANDROID=false
+SKIP_WEB=false
 
 for arg in "$@"; do
   case "$arg" in
     --skip-android)
       SKIP_ANDROID=true
-      shift
+      ;;
+    --skip-web)
+      SKIP_WEB=true
       ;;
     *)
       echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--skip-android]" >&2
+      echo "Usage: $0 [--skip-android] [--skip-web]" >&2
       exit 1
       ;;
   esac
 done
 
 echo "=== [1/3] Route Builder Tests & Build ==="
-cd "$ROOT_DIR/route-builder"
-npm run lint
-npm test
-npm run typecheck:tests
-npm run build
+if [ "$SKIP_WEB" = true ]; then
+  echo "Skipping Route Builder checks (--skip-web specified)."
+else
+  cd "$ROOT_DIR/route-builder"
+  npm run lint
+  npm test
+  npm run typecheck:tests
+  npm run build
+fi
 
 echo "=== [2/3] AWS CDK Infrastructure Tests & Synth ==="
-cd "$ROOT_DIR/infra"
-npm run build
-npm test
-AWS_REGION="${AWS_REGION:-${CDK_DEFAULT_REGION:-us-east-2}}" npx cdk synth --quiet
+if [ "$SKIP_WEB" = true ]; then
+  echo "Skipping AWS CDK infrastructure checks (--skip-web specified)."
+else
+  cd "$ROOT_DIR/infra"
+  npm run build
+  npm test
+  AWS_REGION="${AWS_REGION:-${CDK_DEFAULT_REGION:-us-east-2}}" npx cdk synth --quiet
+fi
 
 echo "=== [3/3] Android Unit Tests ==="
 if [ "$SKIP_ANDROID" = true ]; then
