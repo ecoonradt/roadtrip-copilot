@@ -1,5 +1,8 @@
 # Cloud Architecture Blueprint: Next-Generation Route Studio, Auth, Billing & AWS Deployment
 
+> [!NOTE]
+> Sections of this blueprint describing total-cost-recovery billing and prepaid Stripe wallets (`wallet.json`) were written prior to the open-source Bring-Your-Own-Deploy (BYOD) shift. Multi-user Stripe billing is deferred indefinitely; the rest of the architecture (OpenRouter, S3 itineraries/settings/spend ledgers, dual-mode OIDC, and Lambda/CloudFront) reflects the deployed system.
+
 This document defines the production cloud architecture for **Roadtrip Co-Pilot**. It records the platform's transition from local CLI tooling to an ultra-fast, multi-provider cloud architecture hosted on **Amazon Web Services (AWS)**—using **OpenRouter** (`OpenRouterHarnessAdapter`, [ADR-0014](decisions/0014-openrouter-unified-ai-gateway.md)) as the unified frontier AI gateway, **Amazon S3** for zero-maintenance persistence (itineraries, per-user model settings, and spend/wallet ledgers), **zero-trust dual-mode authentication** (serving both the Web Studio and the Android app), **total-cost-recovery billing**, and **zero-idle-cost cloud deployment**.
 
 ---

@@ -3,8 +3,8 @@
 This document is the high-level Table of Contents and index for all Architecture Decision Records (ADRs) made during the **Android On-the-Fly Route Editing & Cloud Co-Pilot Client** project.
 
 > [!IMPORTANT]
-> **Project Status: QUEUED (Phase 2)**  
-> This project depends on the cloud backend and endpoints defined in [`docs/projects/route-scout-cloud/`](../route-scout-cloud/WORKING_MODEL.md). Active implementation is paused until Phase 1 cloud deliverables reach completion.
+> **Project Status: QUEUED (Phase 2 — Awaiting Kickoff)**  
+> Phase 1 ([`docs/projects/route-scout-cloud/`](../route-scout-cloud/WORKING_MODEL.md)) is complete under the open-source Bring-Your-Own-Deploy (BYOD) model, so cloud dependencies no longer block this project. Pre-BYOD references to metered billing or prepaid wallets in older specs are deferred indefinitely; see [`WORKING_MODEL.md`](WORKING_MODEL.md) for pre-kickoff alignment.
 
 ---
 

@@ -25,7 +25,7 @@ roadtrip-copilot/
 │   ├── README.md              # Documentation directory map & architectural taxonomy
 │   ├── IDEAS.md               # Feature backlog and uncommitted ideas (incubator)
 │   ├── projects/              # Major multi-session initiatives (with 3-tier planning & ADRs)
-│   │   ├── route-scout-cloud/ # [ACTIVE PROJECT] Production Cloud Architecture, Auth, OpenRouter AI & AWS Deployment
+│   │   ├── route-scout-cloud/ # Cloud backend, auth, OpenRouter AI & AWS deployment docs
 │   │   │   ├── route_scout_cloud_architecture.md # Tier 1 Architectural Blueprint
 │   │   │   ├── WORKING_MODEL.md   # Project planning model, vertical-slice protocol & ADR rules
 │   │   │   ├── DECISIONS.md       # ADR Table of Contents & high-level decision index
@@ -33,12 +33,12 @@ roadtrip-copilot/
 │   │   │   └── plan/              # Rolling-wave planning directory
 │   │   │       ├── active/        # Single active Work Package (Tier 3)
 │   │   │       └── archive/       # Completed and retired Work Packages
-│   │   └── android-route-client/  # [QUEUED PROJECT — Phase 2, blocked by cloud] Android Route Editing & Cloud Co-Pilot
+│   │   └── android-route-client/  # Android route editing & cloud co-pilot docs
 │   │       ├── android_route_editing_and_cloud_client.md # Tier 1 Architectural Blueprint
 │   │       ├── WORKING_MODEL.md   # Project working model, sequencing & dependency rules
 │   │       ├── DECISIONS.md       # ADR Table of Contents & high-level decision index
 │   │       ├── decisions/         # Standalone Architecture Decision Record (ADR) files
-│   │       └── plan/              # Rolling-wave planning directory (queued)
+│   │       └── plan/              # Rolling-wave planning directory
 │   │           ├── active/        # Single active Work Package (Tier 3)
 │   │           └── archive/       # Completed and retired Work Packages
 │   ├── reference/             # Living platform invariants & architectural rationales

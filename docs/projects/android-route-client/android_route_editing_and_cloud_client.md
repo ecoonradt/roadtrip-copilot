@@ -1,5 +1,8 @@
 # Android On-the-Fly Route Editing & Cloud Co-Pilot Client Architecture
 
+> [!NOTE]
+> Written prior to the open-source Bring-Your-Own-Deploy (BYOD) shift. References below to prepaid cloud wallets, `HTTP 402` balance gating, or a centrally metered cloud tier reflect the original design; multi-user Stripe billing is deferred indefinitely in favor of self-hosted BYOD deployments.
+
 This document defines the architecture for evolving the **Roadtrip Co-Pilot Android App (`app/`)** from a strictly read-only itinerary player into an interactive co-pilot capable of **on-the-fly route modifications** (both 100% offline and cloud-assisted via Route Scout).
 
 It serves as the companion specification to [route_scout_cloud_architecture.md](../route-scout-cloud/route_scout_cloud_architecture.md).

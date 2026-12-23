@@ -5,6 +5,9 @@
 * **Deciders:** Eric, Antigravity
 * **Related Work Package:** N/A (Foundational Blueprint)
 
+> [!NOTE]
+> Written prior to the open-source Bring-Your-Own-Deploy (BYOD) shift. The two-tier offline-vs-cloud separation remains in force, while references to metered cloud billing reflect the original design; multi-user prepaid wallets and Stripe billing are deferred indefinitely.
+
 ---
 
 ## 1. Context & Problem Statement

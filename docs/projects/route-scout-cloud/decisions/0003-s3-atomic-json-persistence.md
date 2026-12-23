@@ -5,6 +5,9 @@
 * **Deciders:** Eric, Antigravity
 * **Related Work Package:** N/A (Foundational Blueprint)
 
+> [!NOTE]
+> Written prior to the open-source Bring-Your-Own-Deploy (BYOD) shift. S3 atomic JSON persistence remains in force for itineraries, settings, and read-only spend ledgers (`spend.json`); prepaid `wallet.json` billing is deferred indefinitely.
+
 ---
 
 ## 1. Context & Problem Statement
