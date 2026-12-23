@@ -8,16 +8,13 @@ roadtrip-copilot/
 │   └── workflows/
 │       ├── ci.yml             # Pull request and branch verification workflow
 │       └── deploy.yml         # Main branch and manual workflow_dispatch deployment
-├── .opencode/                 # OpenCode harness config, profiles, commands & reusable skills
-│   ├── opencode.json          # Project configuration declaring harness rules
-│   ├── README.md              # /review-loop usage, model policy & portability
+├── .opencode/                 # Minimal OpenCode harness adapter (mechanics only)
+│   ├── opencode.json          # Project configuration loading the harness rules
 │   ├── rules/
-│   │   └── harness.md         # OpenCode delegation mechanics (subagent)
-│   ├── agents/                # Worker profiles; review-fix-worker pins DeepSeek V4.1 Flash Free
-│   ├── commands/              # Workflow commands (kickoff, wrapup, review-loop)
-│   └── skills/
-│       └── review-loop/
-│           └── SKILL.md       # Model-independent main review + bounded DeepSeek fix loop
+│   │   └── harness.md         # Subagent mechanics, live-catalog model resolution & prompt shape
+│   └── agents/                # Read-only reviewer profiles (permission-enforced, no model pins)
+│       ├── diff-reviewer.md   # Adversarial diff review; edits only tmp/** findings
+│       └── plan-reviewer.md   # Adversarial plan/WP review; edits only tmp/** findings
 ├── AGENTS.md                  # Shared developer and agent handbook
 ├── LICENSE                    # MIT License
 ├── README.md                  # Concise system overview, BYOD intro & subproject links
