@@ -33,7 +33,7 @@ flowchart TD
 ```
 
 ### Tier 1: The Architectural North Star
-* **Location:** [`route_scout_cloud_architecture.md`](../../../docs/projects/route-scout-cloud/route_scout_cloud_architecture.md)
+* **Location:** [`route_scout_cloud_architecture.md`](route_scout_cloud_architecture.md)
 * **Role:** The comprehensive system specification, data flows, OpenRouter streaming tool-calling design, S3 persistence, and dual-mode auth topology.
 * **Update Frequency:** Rarely modified. Represents the long-term vision.
 
@@ -59,10 +59,10 @@ flowchart TD
 
 ADRs (`decisions/`) are strictly reserved for **high-level, lasting system-architecture choices** (e.g., selecting a cloud service, authentication topology, storage backend, or cross-cutting boundary).
 
-1. **Table of Contents Index ([`DECISIONS.md`](../../../docs/projects/route-scout-cloud/DECISIONS.md)):**
+1. **Table of Contents Index ([`DECISIONS.md`](DECISIONS.md)):**
    * A compact markdown table of all architectural decisions: ID, Date, Title, Status, 1-line Summary, and link to details.
-2. **Individual ADR Files ([`decisions/`](../../../docs/projects/route-scout-cloud/decisions/)):**
-   * Standalone files created from [`0000-template.md`](../../../docs/projects/route-scout-cloud/decisions/0000-template.md) only when a genuine architectural pivot occurs (with user alignment).
+2. **Individual ADR Files ([`decisions/`](decisions/)):**
+   * Standalone files created from [`0000-template.md`](decisions/0000-template.md) only when a genuine architectural pivot occurs (with user alignment).
    * **Tactical Discoveries Belong in the Active WP, Not ADRs:** Module-level parsing rules, API payload quirks, and step-level implementation details belong in the active Work Package's *Discoveries & Deviations Log* and code comments—never in a new ADR.
 3. **Update In-Place & Timeless Durable Artifacts (AGENTS.md Rule 13):**
    * **Update in-place:** While a milestone or decision is in flight, update plans, specs, and ADRs in place. Never append chronological `"Amendment (date)..."` blocks, `"Supersedes earlier draft"` notes, or stories of prior attempts/review rounds.
@@ -104,7 +104,7 @@ Before presenting any slice or PR for review, inspect the complete `git diff` ag
 ## 5. Agent Session Protocol
 
 ### Phase A: Session Kickoff
-1. Read [`DECISIONS.md`](../../../docs/projects/route-scout-cloud/DECISIONS.md) and the active Work Package in `docs/projects/route-scout-cloud/plan/active/`.
+1. Read [`DECISIONS.md`](DECISIONS.md) and the active Work Package in `docs/projects/route-scout-cloud/plan/active/`.
    * **Milestone Transition Rule:** When `plan/active/` has no `WP-XX-*.md` file, align with the user and draft the next concise vertical-slice `WP-XX-<slug>.md` before modifying code.
 2. Verify external cloud/SDK/runtime assumptions with read-only checks and confirm the next slice with the user.
 
@@ -112,7 +112,7 @@ Before presenting any slice or PR for review, inspect the complete `git diff` ag
 1. Present the Slice Brief (for multi-file slices), obtain approval, implement cleanly, and write colocated wiring + unhappy-path tests (preserving `process.env` isolation).
 2. **If an unexpected technical constraint or API quirk is discovered:**
    * Update the slice contract in place and log the discovery in the active WP's *Discoveries & Deviations* section—**do not create a new ADR**.
-   * Only if a constraint forces a genuine, lasting change to system architecture, stop and align with the user before recording a new ADR in [`decisions/`](../../../docs/projects/route-scout-cloud/decisions/) and [`DECISIONS.md`](../../../docs/projects/route-scout-cloud/DECISIONS.md) (Rule 13).
+   * Only if a constraint forces a genuine, lasting change to system architecture, stop and align with the user before recording a new ADR in [`decisions/`](decisions/) and [`DECISIONS.md`](DECISIONS.md) (Rule 13).
 
 ### Phase C: Wrap-Up, Pre-PR Audit & Living Docs Sync
 1. Audit the full `git diff` against Section 4C and run `./scripts/ci_check.sh` + `cd route-builder && npm run test:browser`.
