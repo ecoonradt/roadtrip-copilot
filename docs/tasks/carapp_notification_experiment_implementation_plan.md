@@ -8,6 +8,8 @@
 
 > **Current authorization is documentation only.** The owner explicitly deferred the build. Do not interpret this document's commands or code examples as permission to execute them now. Obtain a subsequent implementation request before editing app code, and explicit approval before replacing the phone's tested APK or changing Android Auto/device state.
 
+> **Path note:** The `app/...` source paths and root-level `./gradlew` commands throughout this plan predate the repository reorganization that moved the Android app into `android/`. Prefix source paths with `android/` and run Gradle commands from the `android/` directory (`cd android` first).
+
 ## Contents
 
 1. [Objective and success criteria](#1-objective-and-success-criteria)
@@ -688,7 +690,7 @@ The handbook specifies JDK 17. Respect current build configuration. If the envir
 
 ### 8.2 Future build/test commands
 
-From repository root:
+From the Gradle project root (`android/`; see path note above):
 
 ```bash
 ./gradlew :app:testDebugUnitTest --tests com.roadtrip.copilot.NotificationEngineTest --tests com.roadtrip.copilot.CopilotCarSessionTest
